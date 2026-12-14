@@ -1,0 +1,30 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Kişisel derleme ayarları (Team ID, bundle öneki)
+Config/Local.xcconfig
+
+# Swift Package Manager
+.swiftpm/
+.build/
+
+# macOS
+.DS_Store
+._*
+
+# Gizli dosyalar — asla commit'leme
+*.p12
+*.mobileprovision
+*.cer
+.env
+*.token

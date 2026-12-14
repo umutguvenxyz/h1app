@@ -1,0 +1,346 @@
+import SwiftUI
+
+/// Kendi raporunun tam içeriğini HackerOne sitesine benzer bir düzende gösterir
+/// (GET /hackers/reports/{id}). İçerik gizli olabileceği için diske yazılmaz.
+struct ReportReaderView: View {
+    let reportID: String
+    var seed: MyReport? = nil
+
+    @Environment(AppState.self) private var app
+    @State private var detail: ReportDetail?
+    @State private var loading = false
+    @State private var error: String?
+    @State private var safariURL: URL?
+    @State private var pendingAttachment: ReportDetail.Attachment?
+    @State private var onlyComments = false
+
+    private var reportURL: URL? { URL(string: "https://hackerone.com/reports/\(reportID)") }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headerCard
+
+                if let d = detail {
+                    contentCards(d)
+                } else if let error {
+                    ReaderCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
+                            Button("Tekrar dene") { Task { await load() } }.buttonStyle(.bordered)
+                        }
+                    }
+                } else {
+                    ReaderCard {
+                        HStack { Spacer(); ProgressView("Rapor yükleniyor…"); Spacer() }.padding(.vertical, 20)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(Theme.background)
+        .navigationTitle("#\(reportID)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let url = reportURL {
+                    ShareLink(item: url)
+                    Button { safariURL = url } label: { Image(systemName: "safari") }
+                }
+            }
+        }
+        .refreshable { await load() }
+        .task { if detail == nil { await load() } }
+        .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
+        .confirmationDialog(
+            "Bu ek bir PoC (zararlı olabilecek dosya) içerebilir. Safari'de açılsın mı?",
+            isPresented: Binding(get: { pendingAttachment != nil }, set: { if !$0 { pendingAttachment = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Aç") {
+                if let u = pendingAttachment?.url { safariURL = u }
+                pendingAttachment = nil
+            }
+            Button("Vazgeç", role: .cancel) { pendingAttachment = nil }
+        } message: {
+            Text(pendingAttachment?.fileName ?? "")
+        }
+    }
+
+    // MARK: Header
+
+    private var headerCard: some View {
+        let title = detail?.title ?? seed?.title ?? "Rapor"
+        let severity = detail?.severity ?? seed?.severity
+        let state = detail?.state ?? seed?.state
+        let cves = detail?.cveIds ?? seed?.cveIds ?? []
+
+        return ReaderCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 6) {
+                    if let state { StateBadge(state: state) }
+                    SeverityBadge(rating: severity)
+                    if let s = detail?.severityScore { Chip(text: String(format: "CVSS %.1f", s)) }
+                    Spacer()
+                }
+                Text(title)
+                    .font(.title3.bold())
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Divider()
+
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    metaRow("Program", detail?.programName ?? seed?.programName)
+                    metaRow("Zafiyet", detail?.weakness ?? seed?.weakness)
+                    metaRow("Varlık", detail?.asset)
+                    metaRow("Gönderildi", Fmt.date(detail?.submittedAt ?? seed?.submittedAt ?? seed?.createdAt))
+                    if let d = detail?.disclosedAt ?? seed?.disclosedAt { metaRow("Açıklandı", Fmt.date(d)) }
+                    if !cves.isEmpty { metaRow("CVE", cves.joined(separator: ", ")) }
+                    if let d = detail, !d.bounties.isEmpty {
+                        metaRow("Ödül", Fmt.money(d.bounties.reduce(0) { $0 + $1.amount + $1.bonus }))
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func metaRow(_ label: String, _ value: String?) -> some View {
+        if let value, !value.isEmpty {
+            GridRow {
+                Text(label).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+                Text(value).font(.caption.weight(.medium)).textSelection(.enabled).lineLimit(3)
+            }
+        }
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private func contentCards(_ d: ReportDetail) -> some View {
+        if let info = d.vulnerabilityInformation {
+            ReaderCard(title: "Zafiyet Bilgisi", icon: "doc.text", trailing: {
+                Button {
+                    UIPasteboard.general.string = info
+                } label: {
+                    Image(systemName: "doc.on.doc").font(.footnote)
+                }
+                .buttonStyle(.borderless)
+            }) {
+                MarkdownView(info, onAttachment: { openAttachment($0, in: d) }, onLink: { safariURL = $0 })
+            }
+        } else {
+            ReaderCard {
+                Label("Bu raporun içeriği API'den gelmedi. HackerOne tam içeriği yalnızca rapor sahibine verir.",
+                      systemImage: "lock")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
+        if let impact = d.impact {
+            ReaderCard(title: "Etki", icon: "bolt") {
+                MarkdownView(impact, onAttachment: { openAttachment($0, in: d) }, onLink: { safariURL = $0 })
+            }
+        }
+
+        if !d.attachments.isEmpty {
+            ReaderCard(title: "Ekler (\(d.attachments.count))", icon: "paperclip") {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(d.attachments) { at in
+                        Button { pendingAttachment = at } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: icon(for: at.contentType))
+                                    .frame(width: 32, height: 32)
+                                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(at.fileName).font(.subheadline).lineLimit(1)
+                                    Text(["F\(at.id)", at.contentType, at.fileSize.map { Fmt.bytes($0) }].compactMap { $0 }.joined(separator: " · "))
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(at.url == nil)
+                    }
+                    Text("Ekler PoC içerebilir; otomatik açılmaz. Bağlantılar 60 dk geçerli — dolduysa aşağı çekip yenile.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        if !d.activities.isEmpty {
+            ReaderCard(title: "Aktivite", icon: "clock.arrow.circlepath", trailing: {
+                Picker("", selection: $onlyComments) {
+                    Text("Tümü").tag(false)
+                    Text("Yorumlar").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 150)
+            }) {
+                let acts = d.activities.filter { !onlyComments || $0.type == "activity-comment" }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(acts.enumerated()), id: \.element.id) { idx, act in
+                        TimelineRow(activity: act, isLast: idx == acts.count - 1,
+                                    onAttachment: { openAttachment($0, in: d) },
+                                    onLink: { safariURL = $0 })
+                    }
+                }
+            }
+        }
+    }
+
+    private func openAttachment(_ id: String, in d: ReportDetail) {
+        if let at = d.attachments.first(where: { $0.id == id }) {
+            pendingAttachment = at
+        } else {
+            safariURL = reportURL
+        }
+    }
+
+    private func icon(for type: String?) -> String {
+        guard let type else { return "doc" }
+        if type.hasPrefix("image/") { return "photo" }
+        if type.hasPrefix("video/") { return "film" }
+        if type.contains("zip") { return "doc.zipper" }
+        if type.contains("text") || type.contains("json") || type.contains("html") { return "doc.text" }
+        return "doc"
+    }
+
+    private func load() async {
+        guard let api = app.api, !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            detail = try await api.report(id: reportID)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Parçalar
+
+struct ReaderCard<Content: View, Trailing: View>: View {
+    var title: String? = nil
+    var icon: String? = nil
+    @ViewBuilder var trailing: () -> Trailing
+    @ViewBuilder var content: () -> Content
+
+    init(title: String? = nil, icon: String? = nil,
+         @ViewBuilder trailing: @escaping () -> Trailing,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.trailing = trailing
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let title {
+                HStack {
+                    if let icon { Image(systemName: icon).foregroundStyle(.tint) }
+                    Text(title).font(.headline)
+                    Spacer()
+                    trailing()
+                }
+            }
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.border.opacity(0.5), lineWidth: 0.5))
+    }
+}
+
+extension ReaderCard where Trailing == EmptyView {
+    init(title: String? = nil, icon: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, icon: icon, trailing: { EmptyView() }, content: content)
+    }
+}
+
+struct StateBadge: View {
+    let state: String
+
+    private var color: Color {
+        switch state {
+        case "resolved": return .green
+        case "triaged": return .blue
+        case "new", "pending-program-review": return .teal
+        case "needs-more-info": return .orange
+        case "duplicate", "informative": return .gray
+        case "not-applicable", "spam": return .red
+        default: return .secondary
+        }
+    }
+
+    var body: some View {
+        Text(Fmt.stateLabel(state))
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
+    }
+}
+
+struct TimelineRow: View {
+    let activity: ReportDetail.Activity
+    let isLast: Bool
+    var onAttachment: ((String) -> Void)?
+    var onLink: ((URL) -> Void)?
+
+    private var isComment: Bool { activity.type == "activity-comment" }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 0) {
+                Image(systemName: activity.icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isComment ? Color.white : Color.accentColor)
+                    .frame(width: 28, height: 28)
+                    .background(isComment ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
+                if !isLast {
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.25))
+                        .frame(width: 2)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if let actor = activity.actor {
+                        Text(actor).font(.subheadline.weight(.semibold))
+                    }
+                    Text(isComment ? "yorum yaptı" : activity.label.lowercased())
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(Fmt.relative(activity.createdAt))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                if let msg = activity.message, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    MarkdownView(msg, onAttachment: onAttachment, onLink: onLink)
+                        .padding(12)
+                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
+                }
+                if activity.attachmentCount > 0 {
+                    Label("\(activity.attachmentCount) ek", systemImage: "paperclip")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.bottom, isLast ? 0 : 18)
+        }
+    }
+}

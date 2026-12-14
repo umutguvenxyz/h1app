@@ -1,0 +1,8 @@
+// Bu dosyayı "Local.xcconfig" adıyla kopyala ve kendi değerlerini yaz.
+//   cp Config/Local.xcconfig.example Config/Local.xcconfig
+//
+// Team ID: Xcode › Settings › Accounts › hesabın › Team (ya da developer.apple.com › Membership)
+// Bundle öneki: sana özel ters alan adı, örn. com.adin
+
+DEVELOPMENT_TEAM = ABCDE12345
+BUNDLE_ID_PREFIX = com.yourname

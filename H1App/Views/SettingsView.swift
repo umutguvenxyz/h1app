@@ -1,0 +1,185 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppState.self) private var app
+    @Environment(BookmarkStore.self) private var bookmarks
+    @AppStorage(CountryHackers.key) private var hackersRaw = "{}"
+    @AppStorage(SettingsKey.feedCountry) private var country = Countries.deviceRegion
+    @AppStorage(SettingsKey.theme) private var theme: AppTheme = .dark
+    @AppStorage(SettingsKey.accent) private var accent: AccentChoice = .h1
+    @AppStorage(SettingsKey.lock) private var lockEnabled = false
+    @AppStorage(SettingsKey.defaultScope) private var defaultScope: FeedScope = .world
+    @AppStorage(SettingsKey.sort) private var sort: HacktivitySort = .disclosed
+    @AppStorage(SettingsKey.disclosedOnly) private var disclosedOnly = true
+    @AppStorage(SettingsKey.pageSize) private var pageSize = 25
+    @AppStorage(SettingsKey.profileUsername) private var profileUsername = ""
+
+    @State private var editingList = false
+    @State private var pickingCountry = false
+    @State private var confirmLogout = false
+    @State private var cacheSize = 0
+    @State private var lockError: String?
+
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Group {
+                    Section {
+                        LabeledContent("Giriş yapılan hesap", value: app.credentials?.username ?? "—")
+                        TextField("HackerOne kullanıcı adı (otomatik)", text: $profileUsername)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } header: {
+                        Text("Hesap")
+                    } footer: {
+                        Text("Boş bırakırsan raporlarından otomatik bulunur. Profil linkleri için farklı bir kullanıcı adı göstermek istersen buraya yaz.")
+                    }
+
+                    Section("Görünüm") {
+                        Picker("Tema", selection: $theme) {
+                            ForEach(AppTheme.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Vurgu rengi")
+                            HStack(spacing: 14) {
+                                ForEach(AccentChoice.allCases) { c in
+                                    Button {
+                                        accent = c
+                                    } label: {
+                                        Circle()
+                                            .fill(c.color)
+                                            .frame(width: 30, height: 30)
+                                            .overlay {
+                                                if accent == c {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.caption.bold())
+                                                        .foregroundStyle(.white)
+                                                }
+                                            }
+                                            .overlay(Circle().strokeBorder(.primary.opacity(accent == c ? 0.4 : 0), lineWidth: 2).padding(-4))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(c.label)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .sensoryFeedback(.selection, trigger: accent)
+                    }
+
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { lockEnabled },
+                            set: { newValue in Task { await setLock(newValue) } }
+                        )) {
+                            Label("\(Biometrics.label) ile kilitle", systemImage: "faceid")
+                        }
+                        if let lockError {
+                            Text(lockError).font(.caption).foregroundStyle(.red)
+                        }
+                    } header: {
+                        Text("Güvenlik")
+                    } footer: {
+                        Text("Açıkken uygulama her arka plandan dönüşte kilitlenir. API token'ın zaten Keychain'de şifreli saklanıyor.")
+                    }
+
+                    Section("Raporlar") {
+                        Picker("Açılış sekmesi", selection: $defaultScope) {
+                            Text("🌍 Global").tag(FeedScope.world)
+                            Text("\(Countries.flag(country)) \(Countries.name(country))").tag(FeedScope.country)
+                        }
+                        Picker("Varsayılan sıralama", selection: $sort) {
+                            ForEach(HacktivitySort.allCases) { Text($0.label).tag($0) }
+                        }
+                        Picker("Sayfa başına", selection: $pageSize) {
+                            Text("25").tag(25)
+                            Text("50").tag(50)
+                            Text("100").tag(100)
+                        }
+                        Toggle("Sadece açıklanan raporlar", isOn: $disclosedOnly)
+                    }
+
+                    Section {
+                        Button { pickingCountry = true } label: {
+                            HStack {
+                                Text("Ülke").foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(Countries.flag(country)) \(Countries.name(country))").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                        Button { editingList = true } label: {
+                            HStack {
+                                Text("Takip edilen araştırmacılar").foregroundStyle(.primary)
+                                Spacer()
+                                Text("\((CountryHackers.decode(hackersRaw)[country] ?? []).count)").foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }
+                    } header: {
+                        Text("Ülke akışı")
+                    } footer: {
+                        Text("Herhangi bir ülkeyi seçip o ülkenin araştırmacılarını takip edebilirsin. Her ülkenin listesi ayrı saklanır.")
+                    }
+
+                    Section {
+                        LabeledContent("Önbellek", value: Fmt.bytes(cacheSize))
+                        LabeledContent("Kaydedilen rapor", value: "\(bookmarks.items.count)")
+                        Button("Önbelleği temizle") {
+                            DiskCache.clear()
+                            cacheSize = DiskCache.sizeBytes()
+                        }
+                    } header: {
+                        Text("Veri")
+                    } footer: {
+                        Text("Önbellek, uygulamanın açılışta verileri anında göstermesini sağlar. Kaydedilen raporlar silinmez.")
+                    }
+
+                    Section {
+                        LabeledContent("Sürüm", value: version)
+                        LabeledContent("API", value: "Salt okunur · 600 istek/dk")
+                        Link(destination: URL(string: "https://api.hackerone.com/getting-started-hacker-api/")!) {
+                            Label("Hacker API belgeleri", systemImage: "book")
+                        }
+                    } header: {
+                        Text("Hakkında")
+                    } footer: {
+                        Text("Sıralama (leaderboard) ve kullanıcı profili için resmi API uç noktası yok. Profil istatistikleri kendi raporlarından hesaplanır.")
+                    }
+
+                    Section {
+                        Button("Çıkış yap", role: .destructive) { confirmLogout = true }
+                    }
+                }
+                .listRowBackground(Theme.surface)
+            }
+            .h1Background()
+            .navigationTitle("Ayarlar")
+            .onAppear { cacheSize = DiskCache.sizeBytes() }
+            .sheet(isPresented: $editingList) { HackerListEditor(country: country) }
+            .sheet(isPresented: $pickingCountry) { CountryPickerView(selection: $country) }
+            .confirmationDialog("Token ve önbellek bu cihazdan silinecek.", isPresented: $confirmLogout, titleVisibility: .visible) {
+                Button("Çıkış yap", role: .destructive) { app.logout() }
+            }
+        }
+    }
+
+    /// Kilidi açmadan/kapatmadan önce kimlik doğrula (kapatmayı başkası yapamasın).
+    private func setLock(_ enabled: Bool) async {
+        lockError = nil
+        guard Biometrics.isAvailable else {
+            lockError = "Bu cihazda Face ID / şifre ayarlı değil."
+            return
+        }
+        let ok = await Biometrics.authenticate(reason: enabled ? "Uygulama kilidini etkinleştir" : "Uygulama kilidini kapat")
+        if ok { lockEnabled = enabled } else { lockError = "Doğrulama başarısız." }
+    }
+}
