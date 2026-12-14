@@ -27,7 +27,7 @@ struct ReportReaderView: View {
                     ReaderCard {
                         VStack(alignment: .leading, spacing: 8) {
                             Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
-                            Button(L("Tekrar dene")) { Task { await load() } }.buttonStyle(.bordered)
+                            Button(L("Tekrar dene")) { Task { await load(force: true) } }.buttonStyle(.bordered)
                         }
                     }
                 } else {
@@ -50,8 +50,8 @@ struct ReportReaderView: View {
                 }
             }
         }
-        .refreshable { await Task { await load() }.value }
-        .task { if detail == nil { await Task { await load() }.value } }
+        .refreshable { await Task { await load(force: true) }.value }
+        .task { if detail == nil { await Task { await load(force: false) }.value } }
         .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
         .confirmationDialog(
             L("Bu ek bir PoC (zararlı olabilecek dosya) içerebilir. Safari'de açılsın mı?"),
@@ -211,12 +211,19 @@ struct ReportReaderView: View {
         return "doc"
     }
 
-    private func load() async {
+    private func load(force: Bool) async {
+        // Aynı rapora kısa süre içinde dönünce yeniden istek atma (yalnızca bellekte; diske yazılmaz).
+        if !force, let cached = ReportMemoryCache.shared.get(reportID) {
+            detail = cached
+            return
+        }
         guard let api = app.api, !loading else { return }
         loading = true
         defer { loading = false }
         do {
-            detail = try await api.report(id: reportID)
+            let fresh = try await api.report(id: reportID)
+            detail = fresh
+            ReportMemoryCache.shared.set(fresh, for: reportID)
             error = nil
         } catch is CancellationError {
             // İptal: hata gösterme.
@@ -345,4 +352,30 @@ struct TimelineRow: View {
             .padding(.bottom, isLast ? 0 : 18)
         }
     }
+}
+
+/// Rapor içerikleri için kısa ömürlü bellek önbelleği (5 dk). Gizli içerik olduğundan diske yazılmaz,
+/// uygulama kapanınca ya da çıkış yapınca silinir.
+@MainActor
+final class ReportMemoryCache {
+    static let shared = ReportMemoryCache()
+    private var store: [String: (ReportDetail, Date)] = [:]
+    private let ttl: TimeInterval = 300
+
+    func get(_ id: String) -> ReportDetail? {
+        guard let (detail, at) = store[id], Date().timeIntervalSince(at) < ttl else { return nil }
+        return detail
+    }
+
+    func set(_ detail: ReportDetail, for id: String) {
+        store[id] = (detail, Date())
+        if store.count > 30 {
+            // En eskileri at
+            for key in store.sorted(by: { $0.value.1 < $1.value.1 }).prefix(store.count - 30).map(\.key) {
+                store.removeValue(forKey: key)
+            }
+        }
+    }
+
+    func clear() { store.removeAll() }
 }

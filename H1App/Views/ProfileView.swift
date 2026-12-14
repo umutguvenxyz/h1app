@@ -127,12 +127,16 @@ struct ProfileView: View {
             .navigationDestination(for: HacktivityItem.self) { HacktivityDetailView(item: $0) }
             .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
             .task {
-                if data == nil, let cached = DiskCache.load(ProfileData.self, key: cacheKey) {
+                let key = cacheKey
+                if data == nil, let cached = await Task.detached(priority: .userInitiated, operation: {
+                    DiskCache.load(ProfileData.self, key: key)
+                }).value {
                     apply(cached)
                     if WidgetSnapshot.load() == nil, let stats { updateWidget(cached, stats) }
                 }
-                // Önbellek 2 dakikadan eskiyse arka planda tazele
-                if data == nil || Date().timeIntervalSince(data!.updatedAt) > 120 {
+                // Önbellek 10 dakikadan eskiyse tazele (aşağı çekince her zaman tazelenir).
+                // Her tazeleme tüm raporları ve kazançları çektiği için sık tekrarlamıyoruz.
+                if data == nil || Date().timeIntervalSince(data!.updatedAt) > 600 {
                     await runLoad()
                 }
             }
@@ -154,6 +158,9 @@ struct ProfileView: View {
                 heroCard(d, s)
 
                 HStack(spacing: 12) {
+                    NavigationLink {
+                        EarningsView(earnings: d.earnings, balance: d.balance)
+                    } label: {
                     GlassCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 6) {
                             Label(L("Kazanç"), systemImage: "dollarsign")
@@ -170,6 +177,13 @@ struct ProfileView: View {
                                 .lineLimit(1)
                         }
                     }
+                    .overlay(alignment: .topTrailing) { CardChevron() }
+                    }
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        AllReportsView(reports: d.reports, title: L("Çözülen raporlar"), state: "resolved")
+                    } label: {
                     GlassCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 6) {
                             Label(L("Çözüldü"), systemImage: "checkmark")
@@ -187,15 +201,21 @@ struct ProfileView: View {
                                 .lineLimit(1)
                         }
                     }
+                    .overlay(alignment: .topTrailing) { CardChevron() }
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 if s.total > 0 {
                     GlassCard {
-                        SeverityBarCard(items: s.severity, total: s.total)
+                        SeverityBarCard(items: s.severity, total: s.total, reports: d.reports)
                     }
                 }
 
                 if s.hasMonthly {
+                    NavigationLink {
+                        EarningsView(earnings: d.earnings, balance: d.balance)
+                    } label: {
                     GlassCard {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .firstTextBaseline) {
@@ -222,22 +242,40 @@ struct ProfileView: View {
                             .frame(height: 140)
                         }
                     }
+                    .overlay(alignment: .topTrailing) { CardChevron() }
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 GlassCard {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(L("Raporlar")).font(.headline)
+                            NavigationLink {
+                                AllReportsView(reports: d.reports)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(L("Raporlar")).font(.headline)
+                                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                                }
+                            }
+                            .buttonStyle(.plain)
                             Spacer()
-                            Text(LF("%@ açık", "\(s.open)")).font(.footnote).foregroundStyle(.secondary)
+                            NavigationLink {
+                                AllReportsView(reports: d.reports, title: L("Açık raporlar"), filter: .open)
+                            } label: {
+                                Text(LF("%@ açık", "\(s.open)")).font(.footnote.weight(.semibold)).foregroundStyle(.tint)
+                            }
+                            .buttonStyle(.plain)
                         }
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                            MiniStat(value: "\(s.count("resolved"))", label: L("Çözüldü"))
-                            MiniStat(value: "\(s.count("triaged"))", label: L("Triaged"))
-                            MiniStat(value: "\(s.count("duplicate"))", label: L("Duplicate"))
-                            MiniStat(value: "\(s.count("not-applicable"))", label: L("N/A"))
-                            MiniStat(value: "\(s.count("new"))", label: L("Yeni"))
-                            MiniStat(value: "\(s.count("needs-more-info"))", label: L("Bilgi istendi"))
+                            ForEach(["resolved", "triaged", "duplicate", "not-applicable", "new", "needs-more-info"], id: \.self) { st in
+                                NavigationLink {
+                                    AllReportsView(reports: d.reports, title: Fmt.stateLabel(st), state: st)
+                                } label: {
+                                    MiniStat(value: "\(s.count(st))", label: Fmt.stateLabel(st), chevron: true)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -247,12 +285,19 @@ struct ProfileView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(L("En çok rapor verdiğin programlar")).font(.headline)
                             ForEach(Array(s.topPrograms.enumerated()), id: \.offset) { idx, p in
-                                HStack {
-                                    Text(p.0).lineLimit(1)
-                                    Spacer()
-                                    Text("\(p.1)").font(.subheadline.weight(.semibold).monospacedDigit())
+                                NavigationLink {
+                                    AllReportsView(reports: d.reports, title: p.0, program: p.0)
+                                } label: {
+                                    HStack {
+                                        Text(p.0).lineLimit(1)
+                                        Spacer()
+                                        Text("\(p.1)").font(.subheadline.weight(.semibold).monospacedDigit())
+                                        Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                                    }
+                                    .font(.subheadline)
+                                    .contentShape(Rectangle())
                                 }
-                                .font(.subheadline)
+                                .buttonStyle(.plain)
                                 if idx < s.topPrograms.count - 1 { Divider().overlay(.white.opacity(0.08)) }
                             }
                         }
@@ -267,12 +312,10 @@ struct ProfileView: View {
                                 .navigationBarTitleDisplayMode(.inline)
                         }
                         Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
-                        if !d.earnings.isEmpty {
-                            GlassLink(icon: "list.bullet.rectangle", title: L("Kazanç geçmişi")) {
-                                EarningsListView(earnings: d.earnings)
-                            }
-                            Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
+                        GlassLink(icon: "list.bullet.rectangle", title: L("Kazanç ve ödemeler")) {
+                            EarningsView(earnings: d.earnings, balance: d.balance)
                         }
+                        Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
                         Button {
                             safariURL = URL(string: "https://hackerone.com/leaderboard")
                         } label: {
@@ -454,6 +497,7 @@ struct ProfileView: View {
             apply(newData)
             DiskCache.save(newData, key: cacheKey)
             if let stats { updateWidget(newData, stats) }
+            ReportWatcher.baseline(newData.reports)
             error = nil
         } catch is CancellationError {
             // İptal: mevcut veriyi koru, hata gösterme.
@@ -515,10 +559,24 @@ enum ReportFilter: String, CaseIterable, Identifiable {
 
 struct AllReportsView: View {
     let reports: [MyReport]
-    @State private var filter: ReportFilter = .all
-    @State private var severities: Set<String> = []
+    var title: String? = nil
+    @State private var filter: ReportFilter
+    @State private var severities: Set<String>
     @State private var weakness: String?
+    @State private var exactState: String?
+    @State private var program: String?
     @State private var search = ""
+
+    /// Profil kartlarından belirli bir filtreyle açılabilir.
+    init(reports: [MyReport], title: String? = nil, filter: ReportFilter = .all,
+         state: String? = nil, severity: String? = nil, program: String? = nil) {
+        self.reports = reports
+        self.title = title
+        _filter = State(initialValue: filter)
+        _exactState = State(initialValue: state)
+        _severities = State(initialValue: severity.map { [$0] } ?? [])
+        _program = State(initialValue: program)
+    }
 
     /// Raporlarında geçen zafiyet türleri (en sık kullanılan önce).
     private var weaknessOptions: [(String, Int)] {
@@ -531,7 +589,9 @@ struct AllReportsView: View {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         return reports.filter { r in
             filter.matches(r)
-                && (severities.isEmpty || severities.contains((r.severity ?? "").lowercased()))
+                && (exactState == nil || r.state == exactState)
+                && (program == nil || r.programName == program)
+                && (severities.isEmpty || severities.contains((r.severity ?? "").lowercased()) || (severities.contains("unrated") && (r.severity ?? "").isEmpty))
                 && (weakness == nil || r.weakness == weakness)
                 && (q.isEmpty
                     || r.title.lowercased().contains(q)
@@ -582,6 +642,20 @@ struct AllReportsView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
+                if exactState != nil || program != nil {
+                    Section {
+                        HStack(spacing: 8) {
+                            if let s = exactState {
+                                FilterChip(title: Fmt.stateLabel(s) + "  ✕", selected: true) { exactState = nil }
+                            }
+                            if let p = program {
+                                FilterChip(title: p + "  ✕", selected: true) { program = nil }
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                    }
+                }
                 Section(LF("%@ rapor", "\(filtered.count)")) {
                     ForEach(filtered) { r in
                         NavigationLink(value: r) { MyReportRow(report: r) }
@@ -592,36 +666,23 @@ struct AllReportsView: View {
         }
         .h1Background()
         .searchable(text: $search, prompt: L("Başlık, program, zafiyet veya #"))
-        .navigationTitle(L("Raporlarım"))
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct EarningsListView: View {
-    let earnings: [Earning]
-
-    var body: some View {
-        List(earnings.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }) { e in
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(e.programName ?? "—").font(.subheadline.weight(.medium))
-                    Text(Fmt.date(e.createdAt)).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(Fmt.money(e.amount)).font(.subheadline.weight(.semibold)).foregroundStyle(.green)
-            }
-            .listRowBackground(Theme.surface)
-        }
-        .h1Background()
-        .navigationTitle(L("Kazanç geçmişi"))
+        .navigationTitle(title ?? L("Raporlarım"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct MyReportRow: View {
     let report: MyReport
+    @Environment(ProgramDirectory.self) private var directory
 
     var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            CompanyLogo(url: directory.logo(handle: report.programHandle), size: 36)
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(report.title).font(.subheadline.weight(.semibold)).lineLimit(2)
             HStack(spacing: 6) {
@@ -697,14 +758,21 @@ struct GlassCard<Content: View>: View {
 struct MiniStat: View {
     let value: String
     let label: String
+    var chevron = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(spacing: 2) {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if chevron {
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                }
+            }
             Text(value)
                 .font(.system(.title3, design: .rounded).weight(.bold))
                 .lineLimit(1)
@@ -761,6 +829,7 @@ struct GlassLink<Destination: View>: View {
 struct SeverityBarCard: View {
     let items: [(String, Int)]
     let total: Int
+    var reports: [MyReport] = []
 
     private var visible: [(String, Int)] { items.filter { $0.1 > 0 } }
 
@@ -801,14 +870,31 @@ struct SeverityBarCard: View {
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], alignment: .leading, spacing: 10) {
                 ForEach(visible, id: \.0) { item in
-                    HStack(spacing: 8) {
-                        Circle().fill(Self.color(item.0)).frame(width: 8, height: 8)
-                        Text(Self.label(item.0)).font(.subheadline)
-                        Spacer(minLength: 4)
-                        Text("\(item.1)").font(.subheadline.weight(.semibold).monospacedDigit())
+                    NavigationLink {
+                        AllReportsView(reports: reports, title: Self.label(item.0), severity: item.0 == "unrated" ? "unrated" : item.0)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Circle().fill(Self.color(item.0)).frame(width: 8, height: 8)
+                            Text(Self.label(item.0)).font(.subheadline)
+                            Spacer(minLength: 4)
+                            Text("\(item.1)").font(.subheadline.weight(.semibold).monospacedDigit())
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
+    }
+}
+
+/// Tıklanabilir kartların sağ üst köşesindeki küçük ok.
+struct CardChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.tertiary)
+            .padding(12)
     }
 }

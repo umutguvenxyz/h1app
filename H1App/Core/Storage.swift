@@ -43,9 +43,14 @@ enum DiskCache {
 }
 
 /// Kaydedilen (yer imi eklenen) raporlar — Application Support'ta kalıcı tutulur.
+@MainActor
 @Observable
 final class BookmarkStore {
-    private(set) var items: [HacktivityItem] = []
+    private(set) var items: [HacktivityItem] = [] {
+        didSet { ids = Set(items.map(\.id)) }
+    }
+    /// Hızlı "favori mi?" kontrolü (her satırda listeyi taramamak için).
+    private(set) var ids: Set<String> = []
 
     private var url: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -56,10 +61,11 @@ final class BookmarkStore {
         if let data = try? Data(contentsOf: url),
            let saved = try? JSONDecoder().decode([HacktivityItem].self, from: data) {
             items = saved
+            ids = Set(saved.map(\.id))   // init içinde didSet çalışmaz
         }
     }
 
-    func contains(_ item: HacktivityItem) -> Bool { items.contains { $0.id == item.id } }
+    func contains(_ item: HacktivityItem) -> Bool { ids.contains(item.id) }
 
     func toggle(_ item: HacktivityItem) {
         if let i = items.firstIndex(where: { $0.id == item.id }) {

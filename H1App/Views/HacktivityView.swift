@@ -229,7 +229,8 @@ struct HacktivityFeed: View {
         List {
             Group {
                 // Favorilenen raporlar ana akışta gösterilmez; Favoriler sekmesinde durur.
-                let visible = items.filter { !bookmarks.contains($0) }
+                let saved = bookmarks.ids
+                let visible = items.filter { !saved.contains($0.id) }
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
                     NavigationLink(value: item) { HacktivityRow(item: item) }
                         .onAppear {
@@ -327,9 +328,11 @@ struct HacktivityFeed: View {
 struct HacktivityRow: View {
     let item: HacktivityItem
     var saved = false
+    @Environment(ProgramDirectory.self) private var directory
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
+            CompanyLogo(url: directory.logo(handle: item.programHandle))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 4) {
                     Text(item.programName ?? "—").fontWeight(.semibold)

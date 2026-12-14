@@ -4,12 +4,15 @@ import SafariServices
 enum Fmt {
     // NumberFormatter oluşturmak pahalı; listelerde her satırda yeniden yaratmamak için önbellek.
     private static var moneyFormatters: [String: NumberFormatter] = [:]
+    private static let moneyLock = NSLock()
 
     static func money(_ v: Double?, currency: String? = "USD") -> String {
         guard let v else { return "—" }
         let code = (currency ?? "USD").uppercased()
         let whole = v == v.rounded()
         let key = AppLanguage.current.rawValue + code + (whole ? "0" : "2")
+        moneyLock.lock()
+        defer { moneyLock.unlock() }
         let f: NumberFormatter
         if let cached = moneyFormatters[key] {
             f = cached
@@ -153,5 +156,39 @@ enum UIKitTint {
         for scene in UIApplication.shared.connectedScenes {
             (scene as? UIWindowScene)?.windows.forEach { $0.tintColor = color }
         }
+    }
+}
+
+/// Şirket (program) logosu. Logo yoksa harf yerine sade bir bina simgesi gösterir.
+struct CompanyLogo: View {
+    let url: URL?
+    var size: CGFloat = 40
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(Theme.surface2)
+            if let url {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        placeholder
+                    }
+                }
+            } else {
+                placeholder
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        .accessibilityHidden(true)
+    }
+
+    private var placeholder: some View {
+        Image(systemName: "building.2")
+            .font(.system(size: size * 0.4))
+            .foregroundStyle(.secondary)
     }
 }

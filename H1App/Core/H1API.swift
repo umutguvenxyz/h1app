@@ -51,6 +51,10 @@ final class H1API {
     func get(_ path: String, _ query: [URLQueryItem] = []) async throws -> JSONValue {
         // HackerOne okuma limiti 600 istek/dk. Uygulama kendini bunun yarısında durdurur.
         guard RateGuard.shared.allow() else { throw H1Error.localRateLimit }
+        // Kapsam uç noktasının ayrı limiti var (50 istek/dk); kendimizi yarısında tutuyoruz.
+        if path.hasSuffix("structured_scopes") {
+            guard RateGuard.scopes.allow() else { throw H1Error.localRateLimit }
+        }
         guard var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
             throw H1Error.network(L("Geçersiz URL"))
         }
@@ -160,12 +164,72 @@ final class H1API {
         }
         return all
     }
+
+    // MARK: Programlar
+
+    /// Katılabildiğin programlar (sayfa başına 100; güvenlik sınırı maxPages).
+    func allPrograms(maxPages: Int = 30) async throws -> [Program] {
+        var all: [Program] = []
+        var page = 1
+        while page <= maxPages {
+            let json = try await get("hackers/programs", pageQuery(page, 100))
+            let items = json["data"].array.map(Program.init(json:))
+            all += items
+            if !hasNext(json) || items.isEmpty { break }
+            page += 1
+        }
+        return all
+    }
+
+    /// `updatedAfter` verilirse yalnızca o tarihten sonra eklenen/güncellenen kapsam öğeleri gelir.
+    func structuredScopes(handle: String, updatedAfter: Date? = nil, maxPages: Int = 10) async throws -> [ScopeItem] {
+        var all: [ScopeItem] = []
+        var page = 1
+        while page <= maxPages {
+            var q = pageQuery(page, 100)
+            if let updatedAfter {
+                q.append(URLQueryItem(name: "filter[updated_at__gt]", value: H1Date.isoString(updatedAfter)))
+            }
+            let json = try await get("hackers/programs/\(handle)/structured_scopes", q)
+            let items = json["data"].array.map(ScopeItem.init(json:))
+            all += items
+            if !hasNext(json) || items.isEmpty { break }
+            page += 1
+        }
+        return all
+    }
+
+    func scopeExclusions(handle: String) async throws -> [ScopeExclusion] {
+        let json = try await get("hackers/programs/\(handle)/scope_exclusions")
+        return json["data"].array.map(ScopeExclusion.init(json:))
+    }
+
+    func programUpdates(handle: String) async throws -> [ProgramUpdate] {
+        let json = try await get("hackers/programs/\(handle)/updates", pageQuery(1, 25))
+        return json["data"].array.map(ProgramUpdate.init(json:))
+    }
+
+    // MARK: Ödemeler
+
+    func allPayouts(maxPages: Int = 20) async throws -> [Payout] {
+        var all: [Payout] = []
+        var page = 1
+        while page <= maxPages {
+            let json = try await get("hackers/payments/payouts", pageQuery(page, 100))
+            let items = json["data"].array.enumerated().map { Payout(json: $0.element, index: all.count + $0.offset) }
+            all += items
+            if !hasNext(json) || items.isEmpty { break }
+            page += 1
+        }
+        return all
+    }
 }
 
 /// Kayan pencereli istek sınırlayıcı: son 60 saniyede en fazla `limit` istek.
 /// Profil yüklemesi istekleri paralel attığı için kilitli.
 final class RateGuard {
     static let shared = RateGuard(limit: 300, window: 60)
+    static let scopes = RateGuard(limit: 25, window: 60)
 
     private let limit: Int
     private let window: TimeInterval

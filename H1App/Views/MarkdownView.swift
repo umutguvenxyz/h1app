@@ -221,7 +221,18 @@ enum MarkdownParser {
 
     /// Satır içi Markdown → AttributedString. Görseller otomatik yüklenmez, link olarak gösterilir.
     /// `{F123}` HackerOne ek referansları tıklanabilir hale gelir.
+    private final class InlineBox { let value: AttributedString; init(_ v: AttributedString) { value = v } }
+    private static let inlineCache = NSCache<NSString, InlineBox>()
+
     static func inline(_ raw: String, codeColor: Color) -> AttributedString {
+        let cacheKey = raw as NSString
+        if let hit = inlineCache.object(forKey: cacheKey) { return hit.value }
+        let result = inlineUncached(raw, codeColor: codeColor)
+        inlineCache.setObject(InlineBox(result), forKey: cacheKey)
+        return result
+    }
+
+    private static func inlineUncached(_ raw: String, codeColor: Color) -> AttributedString {
         var s = raw
         s = replace(imageRegex, in: s) { m in "[🖼 \(m[1].isEmpty ? "görsel" : m[1])](\(m[2]))" }
         s = replace(attachmentRegex, in: s) { m in "[📎 F\(m[1])](h1attachment://\(m[1]))" }

@@ -70,6 +70,24 @@
 </tr>
 </table>
 
+### 🎯 Programs
+- Every program you can access, with search and filters: open, bounties, reported, bookmarked, fast payments
+- **Scope at a glance**: in-scope and out-of-scope assets, max severity and bounty eligibility
+- **One-tap scope copy**: all assets, domains only or bounty-eligible only, one per line, ready for recon tools
+- Out-of-scope findings, program policy, program updates and the program's disclosed reports
+
+### 🔔 Notifications
+- **Your reports**: triaged, bounty awarded, needs more info
+- **New disclosures**: from all of Hacktivity, the programs you follow or your country list, with a minimum severity
+- **Followed programs** (up to 20): new assets added to scope and new program updates
+- **No floods**: up to 3 changes arrive one by one; more become a single summary, grouped per type
+- Runs with iOS Background App Refresh; only a few read requests per check
+
+### 💰 Earnings and payouts
+- Totals, this year vs. last year, average and highest bounty
+- Earnings by year and your top-earning programs
+- Full payout history with status
+
 ### 🗺️ Country feeds
 
 The HackerOne API can't filter by country, so H1 lets you build your own country feed:
@@ -114,6 +132,11 @@ flowchart LR
 | `GET /hackers/hacktivity` | Global and country feeds |
 | `GET /hackers/payments/balance` | Balance |
 | `GET /hackers/payments/earnings` | Earnings history |
+| `GET /hackers/payments/payouts` | Payout history |
+| `GET /hackers/programs` | Program list |
+| `GET /hackers/programs/{handle}/structured_scopes` | Program scope (limited to 25 requests/min in the app) |
+| `GET /hackers/programs/{handle}/scope_exclusions` | Out-of-scope findings |
+| `GET /hackers/programs/{handle}/updates` | Program updates |
 
 <details>
 <summary><b>📁 Project structure</b></summary>
@@ -215,8 +238,6 @@ H1 follows HackerOne's [Hacker API](https://api.hackerone.com/getting-started-ha
 
 ## 🛣️ Roadmap
 
-- [ ] Program discovery: bounty programs and newly launched programs
-- [ ] Local notifications when a report's state changes
 - [ ] Personal notes on saved reports
 - [ ] iPad layout
 

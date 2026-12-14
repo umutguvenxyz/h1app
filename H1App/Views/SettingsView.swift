@@ -20,6 +20,15 @@ struct SettingsView: View {
     @State private var confirmLogout = false
     @State private var cacheSize = 0
     @State private var lockError: String?
+    @Environment(FollowStore.self) private var follows
+    @State private var notifyReports = ReportWatcher.isEnabled
+    @State private var notifyHacktivity = HacktivityWatcher.isEnabled
+    @State private var notifyPrograms = ProgramWatcher.isEnabled
+    @AppStorage(HacktivityWatcher.sourceKey) private var hvSource: HacktivityWatcher.Source = .followed
+    @AppStorage(HacktivityWatcher.severityKey) private var hvSeverity: HacktivityWatcher.MinSeverity = .high
+    @State private var notifyDenied = false
+    @State private var checking = false
+    @State private var checkResult: String?
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -97,6 +106,66 @@ struct SettingsView: View {
                         Text(L("Açıkken uygulama her arka plandan dönüşte kilitlenir. API token'ın zaten Keychain'de şifreli saklanıyor."))
                     }
 
+                    Section {
+                        Toggle(isOn: Binding(get: { notifyReports }, set: { v in Task { await setWatcher(.reports, v) } })) {
+                            Label(L("Raporlarım"), systemImage: "bell.badge")
+                        }
+                        Toggle(isOn: Binding(get: { notifyHacktivity }, set: { v in Task { await setWatcher(.hacktivity, v) } })) {
+                            Label(L("Yeni açıklanan raporlar"), systemImage: "newspaper")
+                        }
+                        if notifyHacktivity {
+                            Picker(L("Kaynak"), selection: $hvSource) {
+                                ForEach(HacktivityWatcher.Source.allCases) { Text($0.label).tag($0) }
+                            }
+                            Picker(L("En az önem derecesi"), selection: $hvSeverity) {
+                                ForEach(HacktivityWatcher.MinSeverity.allCases) { Text($0.label).tag($0) }
+                            }
+                            if hvSource == .followed && follows.items.isEmpty {
+                                Text(L("Henüz program takip etmiyorsun. Programlar sekmesinde bir programı açıp 🔔 ile takip et."))
+                                    .font(.caption).foregroundStyle(.orange)
+                            }
+                            if hvSource == .country && (CountryHackers.decode(hackersRaw)[country] ?? []).isEmpty {
+                                Text(L("Ülke listen boş. Raporlar sekmesinde ülke akışına araştırmacı ekle."))
+                                    .font(.caption).foregroundStyle(.orange)
+                            }
+                        }
+                        Toggle(isOn: Binding(get: { notifyPrograms }, set: { v in Task { await setWatcher(.programs, v) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(L("Takip ettiğim programlar"), systemImage: "scope")
+                                Text(LF("%@ / %@ program · kapsam ve duyurular", "\(follows.items.count)", "\(FollowStore.maxCount)"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        if notifyDenied {
+                            Button(L("Bildirim izni kapalı — iOS Ayarları'nı aç")) {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            }
+                            .font(.footnote)
+                        }
+                        if notifyReports || notifyHacktivity || notifyPrograms {
+                            Button(L("Test bildirimi gönder")) { Task { await Watchers.sendTest() } }
+                            Button {
+                                Task {
+                                    checking = true
+                                    let n = await Task { await Watchers.runAll(manual: true) }.value
+                                    checking = false
+                                    checkResult = n == 0 ? L("Değişiklik yok") : LF("%@ değişiklik bildirildi", "\(n)")
+                                }
+                            } label: {
+                                HStack {
+                                    Text(L("Şimdi kontrol et"))
+                                    Spacer()
+                                    if checking { ProgressView() } else if let checkResult { Text(checkResult).foregroundStyle(.secondary) }
+                                }
+                            }
+                            .disabled(checking)
+                        }
+                    } header: {
+                        Text(L("Bildirimler"))
+                    } footer: {
+                        Text(L("Aynı anda çok sayıda değişiklik olursa tek tek değil, tek bir özet bildirim gelir. Kontrolün ne zaman çalışacağına iOS karar verir; bildirimler birkaç saat gecikebilir. iOS Ayarları'nda Arka Planda Yenileme açık olmalı."))
+                    }
+
                     Section(L("Raporlar")) {
                         Picker(L("Açılış sekmesi"), selection: $defaultScope) {
                             Text(L("🌍 Global")).tag(FeedScope.world)
@@ -171,12 +240,44 @@ struct SettingsView: View {
             .h1Background()
             .navigationTitle(L("Ayarlar"))
             .onAppear { cacheSize = DiskCache.sizeBytes() }
+            .onChange(of: hvSource) { _, _ in HacktivityWatcher.reset() }
+            .onChange(of: hvSeverity) { _, _ in HacktivityWatcher.reset() }
             .sheet(isPresented: $editingList) { HackerListEditor(country: country) }
             .sheet(isPresented: $pickingCountry) { CountryPickerView(selection: $country) }
             .confirmationDialog(L("Token ve önbellek bu cihazdan silinecek."), isPresented: $confirmLogout, titleVisibility: .visible) {
-                Button(L("Çıkış yap"), role: .destructive) { app.logout() }
+                Button(L("Çıkış yap"), role: .destructive) { follows.clear(); app.logout() }
             }
         }
+    }
+
+    private enum WatcherKind { case reports, hacktivity, programs }
+
+    private func setWatcher(_ kind: WatcherKind, _ on: Bool) async {
+        notifyDenied = false
+        if on {
+            guard await Notifier.requestPermission() else {
+                notifyDenied = true
+                return
+            }
+        }
+        switch kind {
+        case .reports:
+            ReportWatcher.isEnabled = on
+            ReportWatcher.reset()
+            notifyReports = on
+        case .hacktivity:
+            HacktivityWatcher.isEnabled = on
+            HacktivityWatcher.reset()
+            notifyHacktivity = on
+        case .programs:
+            ProgramWatcher.isEnabled = on
+            notifyPrograms = on
+        }
+        if on {
+            // İlk çalıştırma yalnızca temel durumu kaydeder; eski şeyler için bildirim gelmez.
+            _ = await Task { await Watchers.runAll(manual: true) }.value
+        }
+        Watchers.schedule()
     }
 
     /// Kilidi açmadan/kapatmadan önce kimlik doğrula (kapatmayı başkası yapamasın).

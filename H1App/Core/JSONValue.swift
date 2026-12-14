@@ -100,6 +100,8 @@ enum H1Date {
         return f
     }()
 
+    static func isoString(_ d: Date) -> String { plain.string(from: d) }
+
     static func parse(_ s: String?) -> Date? {
         guard let s else { return nil }
         return withFraction.date(from: s) ?? plain.date(from: s)

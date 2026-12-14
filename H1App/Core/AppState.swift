@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import WidgetKit
 
+@MainActor
 @Observable
 final class AppState {
     private(set) var credentials: H1Credentials?
@@ -31,6 +32,9 @@ final class AppState {
         Keychain.delete()
         DiskCache.clear()
         WidgetSnapshot.clear()
+        Watchers.resetAll()
+        ReportMemoryCache.shared.clear()
+        UserDefaults.standard.removeObject(forKey: "follow.programs")
         WidgetCenter.shared.reloadAllTimelines()
         credentials = nil
         api = nil

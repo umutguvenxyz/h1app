@@ -1,16 +1,31 @@
 import SwiftUI
 import WidgetKit
+import UserNotifications
+
+/// Uygulama ön plandayken bildirimleri banner olarak göster.
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationPresenter()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+}
 
 @main
 struct H1AppApp: App {
     @State private var appState = AppState()
     @State private var bookmarks = BookmarkStore()
+    @State private var directory = ProgramDirectory()
+    @State private var follows = FollowStore()
 
     init() {
         // Profil resimleri vb. için kalıcı görsel önbelleği (AsyncImage URLCache.shared kullanır).
         URLCache.shared = URLCache(memoryCapacity: 30 * 1024 * 1024, diskCapacity: 150 * 1024 * 1024)
         UIKitTint.apply()
         CountryHackers.migrateIfNeeded()
+        // App açıkken gelen bildirimler de görünsün (varsayılan olarak iOS bunları gizler).
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
     }
 
     var body: some Scene {
@@ -18,12 +33,20 @@ struct H1AppApp: App {
             RootView()
                 .environment(appState)
                 .environment(bookmarks)
+                .environment(directory)
+                .environment(follows)
+        }
+        // Arka plan yenilemesi: raporlarını kontrol et, değişiklik varsa bildirim gönder.
+        .backgroundTask(.appRefresh(Watchers.taskID)) {
+            await Watchers.runAll()
+            Watchers.schedule()
         }
     }
 }
 
 struct RootView: View {
     @Environment(AppState.self) private var app
+    @Environment(ProgramDirectory.self) private var directory
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsKey.theme) private var theme: AppTheme = .dark
     @AppStorage(SettingsKey.accent) private var accent: AccentChoice = .h1
@@ -58,6 +81,8 @@ struct RootView: View {
                         .tabItem { Label(L("Profil"), systemImage: "person.crop.circle") }
                     HacktivityView()
                         .tabItem { Label(L("Raporlar"), systemImage: "globe") }
+                    ProgramsView()
+                        .tabItem { Label(L("Programlar"), systemImage: "scope") }
                     SettingsView()
                         .tabItem { Label(L("Ayarlar"), systemImage: "gearshape") }
                 }
@@ -70,9 +95,24 @@ struct RootView: View {
             }
         }
         .onAppear { UIKitTint.apply() }
+        // Program listesi (logolar için): önbellekten yükle, eskiyse arka planda tazele.
+        .task(id: app.credentials?.username) {
+            guard let user = app.credentials?.username, let api = app.api else {
+                directory.clear()
+                return
+            }
+            await directory.restore(user: user)
+            if directory.isStale {
+                let dir = directory
+                await Task { await dir.load(api: api) }.value
+            }
+        }
         .onChange(of: accent) { _, _ in UIKitTint.apply() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background && lockEnabled { locked = true }
+            if phase == .background {
+                if lockEnabled { locked = true }
+                Watchers.schedule()
+            }
         }
     }
 }

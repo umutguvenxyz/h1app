@@ -146,14 +146,26 @@ struct Earning: Identifiable, Hashable, Codable {
     let amount: Double
     let createdAt: Date?
     let programName: String?
+    let kind: String?          // earning-bounty-earned / earning-retest-completed / earning-pentest-completed
 
     init(json j: JSONValue) {
         let a = j["attributes"]
-        let team = j["relationships"]["team"]["data"]["attributes"]
+        // Belgelerde program ilişkisi hem "team" hem "program" adıyla geçiyor; ikisini de dene.
+        let rel = j["relationships"]
+        let team = rel["team"]["data"]["attributes"].isNull ? rel["program"]["data"]["attributes"] : rel["team"]["data"]["attributes"]
         id = j["id"].string ?? UUID().uuidString
         amount = a["amount"].double ?? 0
         createdAt = H1Date.parse(a["created_at"].string)
         programName = team["name"].string ?? team["handle"].string
+        kind = j["type"].string
+    }
+
+    var kindLabel: String {
+        switch kind {
+        case "earning-retest-completed": return L("Retest ücreti")
+        case "earning-pentest-completed": return L("Pentest ücreti")
+        default: return L("Ödül")
+        }
     }
 }
 
