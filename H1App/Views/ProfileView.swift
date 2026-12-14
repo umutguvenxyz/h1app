@@ -516,15 +516,28 @@ enum ReportFilter: String, CaseIterable, Identifiable {
 struct AllReportsView: View {
     let reports: [MyReport]
     @State private var filter: ReportFilter = .all
+    @State private var severities: Set<String> = []
+    @State private var weakness: String?
     @State private var search = ""
+
+    /// Raporlarında geçen zafiyet türleri (en sık kullanılan önce).
+    private var weaknessOptions: [(String, Int)] {
+        Dictionary(grouping: reports.compactMap(\.weakness), by: { $0 })
+            .map { ($0.key, $0.value.count) }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
+    }
 
     private var filtered: [MyReport] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         return reports.filter { r in
-            filter.matches(r) && (q.isEmpty
-                || r.title.lowercased().contains(q)
-                || (r.programName ?? "").lowercased().contains(q)
-                || r.id.contains(q))
+            filter.matches(r)
+                && (severities.isEmpty || severities.contains((r.severity ?? "").lowercased()))
+                && (weakness == nil || r.weakness == weakness)
+                && (q.isEmpty
+                    || r.title.lowercased().contains(q)
+                    || (r.programName ?? "").lowercased().contains(q)
+                    || (r.weakness ?? "").lowercased().contains(q)
+                    || r.id.contains(q))
         }
     }
 
@@ -539,6 +552,36 @@ struct AllReportsView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(HacktivityFilter.Severity.all.dropLast(), id: \.self) { s in
+                                FilterChip(title: s.capitalized, selected: severities.contains(s), color: SeverityBadge.color(s)) {
+                                    if severities.contains(s) { severities.remove(s) } else { severities.insert(s) }
+                                }
+                            }
+                            if !weaknessOptions.isEmpty {
+                                Menu {
+                                    Button(L("Tüm zafiyetler")) { weakness = nil }
+                                    Divider()
+                                    ForEach(weaknessOptions, id: \.0) { w in
+                                        Button("\(w.0) (\(w.1))") { weakness = w.0 }
+                                    }
+                                } label: {
+                                    Label(weakness ?? L("Zafiyet türü"), systemImage: "ladybug")
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(weakness == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Color.accentColor.opacity(0.22)), in: Capsule())
+                                        .foregroundStyle(weakness == nil ? Color.primary : Color.accentColor)
+                                }
+                            }
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
                 Section(LF("%@ rapor", "\(filtered.count)")) {
                     ForEach(filtered) { r in
                         NavigationLink(value: r) { MyReportRow(report: r) }
@@ -548,7 +591,7 @@ struct AllReportsView: View {
             .listRowBackground(Theme.surface)
         }
         .h1Background()
-        .searchable(text: $search, prompt: L("Başlık, program veya #"))
+        .searchable(text: $search, prompt: L("Başlık, program, zafiyet veya #"))
         .navigationTitle(L("Raporlarım"))
         .navigationBarTitleDisplayMode(.inline)
     }

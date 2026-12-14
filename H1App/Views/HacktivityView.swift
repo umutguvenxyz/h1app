@@ -3,6 +3,7 @@ import SwiftUI
 enum FeedScope: String, CaseIterable, Identifiable {
     case world
     case country
+    case favorites
     var id: String { rawValue }
 }
 
@@ -31,7 +32,8 @@ struct HacktivityView: View {
     @AppStorage(SettingsKey.pageSize) private var pageSize = 25
     @Environment(BookmarkStore.self) private var bookmarks
     @State private var scope: FeedScope
-    @State private var severity: String?
+    @State private var filter = HacktivityFilter()
+    @State private var showingFilters = false
     @State private var searchText = ""
     @State private var submittedSearch = ""
     @State private var editingList = false
@@ -47,7 +49,7 @@ struct HacktivityView: View {
     private var fullQuery: String {
         var parts: [String] = []
         if disclosedOnly { parts.append("disclosed:true") }
-        if let severity { parts.append("severity_rating:\(severity)") }
+        parts.append(contentsOf: filter.clauses)
         if scope == .country, !countryUsers.isEmpty {
             parts.append("(" + countryUsers.map { "reporter:\($0)" }.joined(separator: " OR ") + ")")
         }
@@ -62,6 +64,7 @@ struct HacktivityView: View {
                 Picker(L("Kapsam"), selection: $scope) {
                     Text(L("🌍 Global")).tag(FeedScope.world)
                     Text("\(Countries.flag(country)) \(Countries.name(country))").tag(FeedScope.country)
+                    Text("★ " + L("Favoriler")).tag(FeedScope.favorites)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
@@ -74,21 +77,59 @@ struct HacktivityView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
+                if scope != .favorites {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        FilterChip(title: L("Tümü"), selected: severity == nil) { severity = nil }
-                        ForEach(["critical", "high", "medium", "low"], id: \.self) { s in
-                            FilterChip(title: s.capitalized, selected: severity == s, color: SeverityBadge.color(s)) {
-                                severity = severity == s ? nil : s
+                        Button { showingFilters = true } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "line.3.horizontal.decrease")
+                                Text(L("Filtreler"))
+                                if filter.activeCount > 0 {
+                                    Text("\(filter.activeCount)")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .frame(minWidth: 18, minHeight: 18)
+                                        .background(Color.accentColor, in: Circle())
+                                }
                             }
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(filter.activeCount > 0 ? AnyShapeStyle(Color.accentColor.opacity(0.22)) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+                            .foregroundStyle(filter.activeCount > 0 ? Color.accentColor : .primary)
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(["critical", "high", "medium", "low"], id: \.self) { s in
+                            FilterChip(title: s.capitalized, selected: filter.severities.contains(s), color: SeverityBadge.color(s)) {
+                                if filter.severities.contains(s) { filter.severities.remove(s) } else { filter.severities.insert(s) }
+                            }
+                        }
+
+                        ForEach(WeaknessType.all.filter { filter.weaknesses.contains($0.id) }) { w in
+                            FilterChip(title: w.label + "  ✕", selected: true) { filter.weaknesses.remove(w.id) }
+                        }
+
+                        if !filter.isEmpty {
+                            Button { withAnimation(.snappy) { filter = HacktivityFilter() } } label: {
+                                Label(L("Temizle"), systemImage: "xmark")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
                         }
                     }
                     .padding(.horizontal)
                 }
                 .padding(.bottom, 6)
-                .sensoryFeedback(.selection, trigger: severity)
+                .sensoryFeedback(.selection, trigger: filter)
+                }
 
-                if scope == .country && countryUsers.isEmpty {
+                if scope == .favorites {
+                    FavoritesList(search: searchText)
+                } else if scope == .country && countryUsers.isEmpty {
                     ContentUnavailableView {
                         Label(LF("%@ listesi boş", "\(Countries.name(country))"), systemImage: "person.3")
                     } description: {
@@ -107,17 +148,10 @@ struct HacktivityView: View {
             .background(Theme.background)
             .navigationTitle(L("Hacktivity"))
             .navigationDestination(for: HacktivityItem.self) { HacktivityDetailView(item: $0) }
-            .searchable(text: $searchText, prompt: L("örn. cwe:XSS veya team:gitlab"))
+            .searchable(text: $searchText, prompt: L("Ara: XSS, SSRF, cwe:IDOR…"))
             .onSubmit(of: .search) { submittedSearch = searchText }
             .onChange(of: searchText) { _, new in if new.isEmpty { submittedSearch = "" } }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        SavedReportsView()
-                    } label: {
-                        Image(systemName: bookmarks.items.isEmpty ? "bookmark" : "bookmark.fill")
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker(L("Sıralama"), selection: $sort) {
@@ -134,6 +168,7 @@ struct HacktivityView: View {
             }
             .sheet(isPresented: $editingList) { HackerListEditor(country: country) }
             .sheet(isPresented: $pickingCountry) { CountryPickerView(selection: $country) }
+            .sheet(isPresented: $showingFilters) { HacktivityFilterSheet(filter: $filter) }
             .onChange(of: country) { _, _ in scope = .country }
         }
     }
@@ -193,26 +228,25 @@ struct HacktivityFeed: View {
     var body: some View {
         List {
             Group {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    NavigationLink(value: item) { HacktivityRow(item: item, saved: bookmarks.contains(item)) }
+                // Favorilenen raporlar ana akışta gösterilmez; Favoriler sekmesinde durur.
+                let visible = items.filter { !bookmarks.contains($0) }
+                ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
+                    NavigationLink(value: item) { HacktivityRow(item: item) }
                         .onAppear {
                             // Listenin sonuna 5 öğe kala sonraki sayfayı önceden yükle
-                            if index >= items.count - 5 && !showingCached { Task { await loadMore() } }
+                            if index >= visible.count - 5 && !showingCached { Task { await loadMore() } }
                         }
                         .swipeActions(edge: .trailing) {
                             Button {
-                                bookmarks.toggle(item)
+                                withAnimation { bookmarks.toggle(item) }
                             } label: {
-                                bookmarks.contains(item)
-                                    ? Label(L("Kaldır"), systemImage: "bookmark.slash")
-                                    : Label(L("Kaydet"), systemImage: "bookmark")
+                                Label(L("Favori"), systemImage: "star.fill")
                             }
-                            .tint(.orange)
+                            .tint(.yellow)
                         }
                         .contextMenu {
-                            Button(bookmarks.contains(item) ? L("Kayıtlılardan çıkar") : L("Kaydet"),
-                                   systemImage: bookmarks.contains(item) ? "bookmark.slash" : "bookmark") {
-                                bookmarks.toggle(item)
+                            Button(L("Favorilere ekle"), systemImage: "star") {
+                                withAnimation { bookmarks.toggle(item) }
                             }
                             if let url = item.url {
                                 ShareLink(item: url) { Label(L("Paylaş"), systemImage: "square.and.arrow.up") }
@@ -229,7 +263,7 @@ struct HacktivityFeed: View {
                         Button(L("Tekrar dene")) { Task { await loadMore() } }
                     }
                 }
-                if !loading && items.isEmpty && error == nil && !hasNext {
+                if !loading && visible.isEmpty && error == nil && !hasNext {
                     ContentUnavailableView(L("Sonuç yok"), systemImage: "tray")
                         .listRowSeparator(.hidden)
                 }
@@ -373,9 +407,10 @@ struct HacktivityDetailView: View {
                             LabeledContent(L("Araştırmacı"), value: "@\(r)")
                         }
                     }
-                    if let p = item.programName, let h = item.programHandle {
+                    if let p = item.programName {
                         NavigationLink {
-                            HacktivityFeed(query: "team:\(h) AND disclosed:true", sort: "-disclosed_at")
+                            // team: alanı programın ADINI bekler (büyük/küçük harfe duyarlı), handle'ı değil.
+                            HacktivityFeed(query: "team:\(HacktivityFilter.quote(p)) AND disclosed:true", sort: "-disclosed_at")
                                 .navigationTitle(p)
                                 .navigationBarTitleDisplayMode(.inline)
                         } label: {
@@ -418,8 +453,10 @@ struct HacktivityDetailView: View {
                 Button {
                     bookmarks.toggle(item)
                 } label: {
-                    Image(systemName: bookmarks.contains(item) ? "bookmark.fill" : "bookmark")
+                    Image(systemName: bookmarks.contains(item) ? "star.fill" : "star")
+                        .foregroundStyle(bookmarks.contains(item) ? Color.yellow : Color.accentColor)
                 }
+                .accessibilityLabel(bookmarks.contains(item) ? L("Favorilerden çıkar") : L("Favorilere ekle"))
                 .sensoryFeedback(.selection, trigger: bookmarks.contains(item))
             }
         }
@@ -427,29 +464,54 @@ struct HacktivityDetailView: View {
     }
 }
 
-struct SavedReportsView: View {
+/// Favoriler sekmesi: favorilenen raporlar (ana akışta görünmezler).
+struct FavoritesList: View {
+    var search: String = ""
     @Environment(BookmarkStore.self) private var bookmarks
+
+    private var visible: [HacktivityItem] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return bookmarks.items }
+        return bookmarks.items.filter {
+            $0.title.localizedCaseInsensitiveContains(q)
+                || ($0.programName ?? "").localizedCaseInsensitiveContains(q)
+                || ($0.cwe ?? "").localizedCaseInsensitiveContains(q)
+                || ($0.reporterUsername ?? "").localizedCaseInsensitiveContains(q)
+        }
+    }
 
     var body: some View {
         List {
             Group {
-                ForEach(bookmarks.items) { item in
-                    NavigationLink(value: item) { HacktivityRow(item: item) }
+                if !bookmarks.items.isEmpty {
+                    Text(LF("%@ favori rapor", "\(bookmarks.items.count)"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
                 }
-                .onDelete { bookmarks.remove(at: $0) }
+                ForEach(visible) { item in
+                    NavigationLink(value: item) { HacktivityRow(item: item) }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                withAnimation { bookmarks.toggle(item) }
+                            } label: {
+                                Label(L("Favorilerden çıkar"), systemImage: "star.slash")
+                            }
+                        }
+                }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.background)
         }
-        .h1Background()
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .overlay {
             if bookmarks.items.isEmpty {
-                ContentUnavailableView(L("Kayıtlı rapor yok"),
-                                       systemImage: "bookmark",
-                                       description: Text(L("Bir raporu sola kaydırarak ya da detay sayfasındaki yer imi simgesiyle kaydedebilirsin.")))
+                ContentUnavailableView(L("Henüz favori yok"),
+                                       systemImage: "star",
+                                       description: Text(L("Bir raporu sola kaydırarak ya da rapor sayfasındaki yıldıza dokunarak favorilere ekleyebilirsin.")))
+            } else if visible.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
         }
-        .navigationTitle(L("Kaydedilenler"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if !bookmarks.items.isEmpty { EditButton() } }
     }
 }

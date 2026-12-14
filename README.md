@@ -39,7 +39,8 @@
 - Severity filters: Critical · High · Medium · Low
 - Lucene search: `cwe:XSS`, `team:gitlab`
 - Sort by latest activity, disclosure date, bounty or votes
-- **Swipe to save**, long-press to **share**
+- **Swipe to favorite**; favorites get their own tab and leave the main feed
+- Long-press to **share** or open in Safari
 - Tap a researcher or program to see their other reports
 
 </td>

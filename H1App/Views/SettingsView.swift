@@ -101,6 +101,7 @@ struct SettingsView: View {
                         Picker(L("Açılış sekmesi"), selection: $defaultScope) {
                             Text(L("🌍 Global")).tag(FeedScope.world)
                             Text("\(Countries.flag(country)) \(Countries.name(country))").tag(FeedScope.country)
+                            Text("★ " + L("Favoriler")).tag(FeedScope.favorites)
                         }
                         Picker(L("Varsayılan sıralama"), selection: $sort) {
                             ForEach(HacktivitySort.allCases) { Text($0.label).tag($0) }
@@ -138,7 +139,7 @@ struct SettingsView: View {
 
                     Section {
                         LabeledContent(L("Önbellek"), value: Fmt.bytes(cacheSize))
-                        LabeledContent(L("Kaydedilen rapor"), value: "\(bookmarks.items.count)")
+                        LabeledContent(L("Favori rapor"), value: "\(bookmarks.items.count)")
                         Button(L("Önbelleği temizle")) {
                             DiskCache.clear()
                             cacheSize = DiskCache.sizeBytes()
@@ -146,7 +147,7 @@ struct SettingsView: View {
                     } header: {
                         Text(L("Veri"))
                     } footer: {
-                        Text(L("Önbellek, uygulamanın açılışta verileri anında göstermesini sağlar. Kaydedilen raporlar silinmez."))
+                        Text(L("Önbellek, uygulamanın açılışta verileri anında göstermesini sağlar. Favorilerin silinmez."))
                     }
 
                     Section {
