@@ -42,8 +42,8 @@ struct ProfileWidget: Widget {
             ProfileWidgetView(entry: entry)
                 .containerBackground(for: .widget) { WidgetBackground() }
         }
-        .configurationDisplayName("H1 Profil")
-        .description("Profil özetin, kazancın ve raporların.")
+        .configurationDisplayName("H1")
+        .description(L("Profil özetin, kazancın ve raporların."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline, .accessoryCircular])
     }
 }
@@ -70,13 +70,13 @@ enum WStyle {
 
     static func stateLabel(_ s: String) -> String {
         switch s {
-        case "new": return "Yeni"
-        case "triaged": return "Triaged"
-        case "needs-more-info": return "Bilgi istendi"
-        case "resolved": return "Çözüldü"
-        case "informative": return "Informative"
-        case "not-applicable": return "N/A"
-        case "duplicate": return "Duplicate"
+        case "new": return L("Yeni")
+        case "triaged": return L("Triaged")
+        case "needs-more-info": return L("Bilgi istendi")
+        case "resolved": return L("Çözüldü")
+        case "informative": return L("Informative")
+        case "not-applicable": return L("N/A")
+        case "duplicate": return L("Duplicate")
         default: return s.capitalized
         }
     }
@@ -117,7 +117,7 @@ struct ProfileWidgetView: View {
             case .accessoryRectangular: RectangularView(s: s)
             case .accessoryCircular: CircularView(s: s)
             case .accessoryInline:
-                Text("H1 · \(s.open) açık · \(WidgetSnapshot.compactMoney(s.totalEarnings))")
+                Text(LF("H1 · %@ açık · %@", "\(s.open)", "\(WidgetSnapshot.compactMoney(s.totalEarnings))"))
             default: SmallView(s: s)
             }
         } else {
@@ -131,11 +131,11 @@ struct EmptyStateView: View {
 
     var body: some View {
         if family == .accessoryInline || family == .accessoryCircular || family == .accessoryRectangular {
-            Text("H1: app'i aç")
+            Text(L("H1: app'i aç"))
         } else {
             VStack(spacing: 6) {
                 Image(systemName: "shield.lefthalf.filled").font(.title).foregroundStyle(WStyle.crimson)
-                Text("Profilini görmek için H1 uygulamasını bir kez aç.")
+                Text(L("Profilini görmek için H1 uygulamasını bir kez aç."))
                     .font(.caption)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.8))
@@ -212,18 +212,18 @@ struct SmallView: View {
             BrandHeader(s: s)
             Spacer(minLength: 0)
             if let rep = s.reputation {
-                Text(rep.formatted(.number.precision(.fractionLength(0))))
+                Text(rep.formatted(.number.precision(.fractionLength(0)).locale(AppLanguage.current.locale)))
                     .font(.system(size: 34, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .minimumScaleFactor(0.5)
-                Text("Reputation").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Text(L("Reputation")).font(.caption2).foregroundStyle(.white.opacity(0.6))
             } else {
                 Text(WidgetSnapshot.compactMoney(s.totalEarnings))
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .minimumScaleFactor(0.5)
                     .privacySensitive()
-                Text("Toplam kazanç").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Text(L("Toplam kazanç")).font(.caption2).foregroundStyle(.white.opacity(0.6))
             }
             Spacer(minLength: 0)
             SeverityBar(s: s, height: 6)
@@ -257,7 +257,7 @@ struct MediumView: View {
                     .foregroundStyle(.white)
                     .minimumScaleFactor(0.5)
                     .privacySensitive()
-                Text("Toplam kazanç").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Text(L("Toplam kazanç")).font(.caption2).foregroundStyle(.white.opacity(0.6))
                 Spacer(minLength: 0)
                 SeverityBar(s: s, height: 6)
             }
@@ -265,26 +265,26 @@ struct MediumView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Metric(value: "\(s.totalReports)", label: "Rapor")
+                    Metric(value: "\(s.totalReports)", label: L("Rapor"))
                     Spacer(minLength: 0)
-                    Metric(value: "\(s.resolved)", label: "Çözüldü", color: .green)
+                    Metric(value: "\(s.resolved)", label: L("Çözüldü"), color: .green)
                 }
                 HStack {
-                    Metric(value: "\(s.open)", label: "Açık", color: .orange)
+                    Metric(value: "\(s.open)", label: L("Açık"), color: .orange)
                     Spacer(minLength: 0)
                     if let rep = s.reputation {
-                        Metric(value: rep.formatted(.number.precision(.fractionLength(0))), label: "Rep.")
+                        Metric(value: rep.formatted(.number.precision(.fractionLength(0)).locale(AppLanguage.current.locale)), label: L("Rep."))
                     } else {
-                        Metric(value: WidgetSnapshot.compactMoney(s.balance), label: "Bakiye")
+                        Metric(value: WidgetSnapshot.compactMoney(s.balance), label: L("Bakiye"))
                             .privacySensitive()
                     }
                 }
                 if let v = s.validRatio {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
-                            Text("Geçerli oran").font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
+                            Text(L("Geçerli oran")).font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
                             Spacer()
-                            Text(v.formatted(.percent.precision(.fractionLength(0)))).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            Text(v.formatted(.percent.precision(.fractionLength(0)).locale(AppLanguage.current.locale))).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                         }
                         ProgressView(value: v).tint(v >= 0.5 ? .green : .orange)
                     }
@@ -303,7 +303,7 @@ struct LargeView: View {
             MediumView(s: s).frame(height: 130)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("ÖNEM DERECESİ").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                Text(L("ÖNEM DERECESİ")).font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.5))
                 SeverityBar(s: s, height: 8)
                 HStack(spacing: 10) {
                     ForEach(["critical", "high", "medium", "low"], id: \.self) { k in
@@ -317,7 +317,7 @@ struct LargeView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("SON RAPORLAR").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                Text(L("SON RAPORLAR")).font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.5))
                 ForEach(s.recent.prefix(3)) { r in
                     HStack(spacing: 6) {
                         Circle().fill(WStyle.severityColor(r.severity?.lowercased() ?? "")).frame(width: 7, height: 7)
@@ -328,7 +328,7 @@ struct LargeView: View {
                 }
             }
             Spacer(minLength: 0)
-            Text("Güncellendi: \(s.updatedAt.formatted(.relative(presentation: .named)))")
+            Text(LF("Güncellendi: %@", "\(s.updatedAt.formatted(.relative(presentation: .named).locale(AppLanguage.current.locale)))"))
                 .font(.system(size: 9))
                 .foregroundStyle(.white.opacity(0.4))
         }
@@ -340,9 +340,9 @@ struct RectangularView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text("H1 · @\(s.username)").font(.caption.weight(.bold)).lineLimit(1)
-            Text("\(s.totalReports) rapor · \(s.open) açık").font(.caption2)
-            Text(WidgetSnapshot.compactMoney(s.totalEarnings) + " kazanç").font(.caption2).privacySensitive()
+            Text(LF("H1 · @%@", "\(s.username)")).font(.caption.weight(.bold)).lineLimit(1)
+            Text(LF("%@ rapor · %@ açık", "\(s.totalReports)", "\(s.open)")).font(.caption2)
+            Text(LF("%@ kazanç", WidgetSnapshot.compactMoney(s.totalEarnings))).font(.caption2).privacySensitive()
         }
     }
 }

@@ -54,9 +54,9 @@ struct LoginView: View {
                 .frame(width: 96, height: 96)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(color: Theme.purple.opacity(0.5), radius: 24, y: 8)
-            Text("H1")
+            Text(L("H1"))
                 .font(.system(size: 40, weight: .bold, design: .rounded))
-            Text("Bug bounty istatistiklerin, Hacktivity ve raporların tek yerde.")
+            Text(L("Bug bounty istatistiklerin, Hacktivity ve raporların tek yerde."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -67,7 +67,7 @@ struct LoginView: View {
     private var form: some View {
         VStack(spacing: 14) {
             field(icon: "person.fill") {
-                TextField("HackerOne kullanıcı adı", text: $username)
+                TextField(L("HackerOne kullanıcı adı"), text: $username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textContentType(.username)
@@ -78,9 +78,9 @@ struct LoginView: View {
             field(icon: "key.fill") {
                 Group {
                     if showToken {
-                        TextField("API token", text: $token)
+                        TextField(L("API token"), text: $token)
                     } else {
-                        SecureField("API token", text: $token)
+                        SecureField(L("API token"), text: $token)
                     }
                 }
                 .textInputAutocapitalization(.never)
@@ -93,7 +93,7 @@ struct LoginView: View {
                     Image(systemName: showToken ? "eye.slash" : "eye").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(showToken ? "Token'ı gizle" : "Token'ı göster")
+                .accessibilityLabel(showToken ? L("Token'ı gizle") : L("Token'ı göster"))
             }
 
             if let error {
@@ -110,7 +110,7 @@ struct LoginView: View {
                 Task { await submit() }
             } label: {
                 HStack {
-                    if loading { ProgressView().tint(.white) } else { Text("Giriş yap").bold() }
+                    if loading { ProgressView().tint(.white) } else { Text(L("Giriş yap")).bold() }
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
@@ -124,7 +124,7 @@ struct LoginView: View {
             Button {
                 safariURL = URL(string: "https://hackerone.com/settings/api_token/edit")
             } label: {
-                Label("API token oluştur", systemImage: "arrow.up.right.square")
+                Label(L("API token oluştur"), systemImage: "arrow.up.right.square")
                     .font(.subheadline.weight(.medium))
             }
         }
@@ -133,8 +133,8 @@ struct LoginView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Token yalnızca bu cihazın Keychain'inde saklanır ve sadece api.hackerone.com'a gönderilir.", systemImage: "lock.shield")
-            Label("Token yalnızca bir kez gösterilir; yeni token oluşturmak eskisini iptal eder.", systemImage: "info.circle")
+            Label(L("Token yalnızca bu cihazın Keychain'inde saklanır ve sadece api.hackerone.com'a gönderilir."), systemImage: "lock.shield")
+            Label(L("Token yalnızca bir kez gösterilir; yeni token oluşturmak eskisini iptal eder."), systemImage: "info.circle")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -161,6 +161,8 @@ struct LoginView: View {
         defer { loading = false }
         do {
             try await app.login(username: username, token: token)
+        } catch is CancellationError {
+            // İptal: hata gösterme.
         } catch {
             self.error = error.localizedDescription
         }

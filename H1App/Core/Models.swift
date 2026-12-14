@@ -29,7 +29,7 @@ struct HacktivityItem: Identifiable, Hashable, Codable {
         let program = r["program"]["data"]["attributes"]
 
         id = j["id"].string ?? UUID().uuidString
-        title = a["title"].string ?? "(Başlık gizli)"
+        title = a["title"].string ?? L("(Başlık gizli)")
         substate = a["substate"].string
         severity = a["severity_rating"].string
         disclosed = a["disclosed"].bool ?? false
@@ -76,7 +76,7 @@ struct MyReport: Identifiable, Hashable, Codable {
         let program = r["program"]["data"]["attributes"]
 
         id = j["id"].string ?? UUID().uuidString
-        title = a["title"].string ?? "(Başlıksız)"
+        title = a["title"].string ?? L("(Başlıksız)")
         state = a["state"].string ?? "unknown"
         severity = r["severity"]["data"]["attributes"]["rating"].string
         programHandle = program["handle"].string

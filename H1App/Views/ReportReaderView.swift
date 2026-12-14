@@ -27,12 +27,12 @@ struct ReportReaderView: View {
                     ReaderCard {
                         VStack(alignment: .leading, spacing: 8) {
                             Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red)
-                            Button("Tekrar dene") { Task { await load() } }.buttonStyle(.bordered)
+                            Button(L("Tekrar dene")) { Task { await load() } }.buttonStyle(.bordered)
                         }
                     }
                 } else {
                     ReaderCard {
-                        HStack { Spacer(); ProgressView("Rapor yükleniyor…"); Spacer() }.padding(.vertical, 20)
+                        HStack { Spacer(); ProgressView(L("Rapor yükleniyor…")); Spacer() }.padding(.vertical, 20)
                     }
                 }
             }
@@ -50,19 +50,19 @@ struct ReportReaderView: View {
                 }
             }
         }
-        .refreshable { await load() }
-        .task { if detail == nil { await load() } }
+        .refreshable { await Task { await load() }.value }
+        .task { if detail == nil { await Task { await load() }.value } }
         .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
         .confirmationDialog(
-            "Bu ek bir PoC (zararlı olabilecek dosya) içerebilir. Safari'de açılsın mı?",
+            L("Bu ek bir PoC (zararlı olabilecek dosya) içerebilir. Safari'de açılsın mı?"),
             isPresented: Binding(get: { pendingAttachment != nil }, set: { if !$0 { pendingAttachment = nil } }),
             titleVisibility: .visible
         ) {
-            Button("Aç") {
+            Button(L("Aç")) {
                 if let u = pendingAttachment?.url { safariURL = u }
                 pendingAttachment = nil
             }
-            Button("Vazgeç", role: .cancel) { pendingAttachment = nil }
+            Button(L("Vazgeç"), role: .cancel) { pendingAttachment = nil }
         } message: {
             Text(pendingAttachment?.fileName ?? "")
         }
@@ -71,7 +71,7 @@ struct ReportReaderView: View {
     // MARK: Header
 
     private var headerCard: some View {
-        let title = detail?.title ?? seed?.title ?? "Rapor"
+        let title = detail?.title ?? seed?.title ?? L("Rapor")
         let severity = detail?.severity ?? seed?.severity
         let state = detail?.state ?? seed?.state
         let cves = detail?.cveIds ?? seed?.cveIds ?? []
@@ -92,14 +92,14 @@ struct ReportReaderView: View {
                 Divider()
 
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                    metaRow("Program", detail?.programName ?? seed?.programName)
-                    metaRow("Zafiyet", detail?.weakness ?? seed?.weakness)
-                    metaRow("Varlık", detail?.asset)
-                    metaRow("Gönderildi", Fmt.date(detail?.submittedAt ?? seed?.submittedAt ?? seed?.createdAt))
-                    if let d = detail?.disclosedAt ?? seed?.disclosedAt { metaRow("Açıklandı", Fmt.date(d)) }
-                    if !cves.isEmpty { metaRow("CVE", cves.joined(separator: ", ")) }
+                    metaRow(L("Program"), detail?.programName ?? seed?.programName)
+                    metaRow(L("Zafiyet"), detail?.weakness ?? seed?.weakness)
+                    metaRow(L("Varlık"), detail?.asset)
+                    metaRow(L("Gönderildi"), Fmt.date(detail?.submittedAt ?? seed?.submittedAt ?? seed?.createdAt))
+                    if let d = detail?.disclosedAt ?? seed?.disclosedAt { metaRow(L("Açıklandı"), Fmt.date(d)) }
+                    if !cves.isEmpty { metaRow(L("CVE"), cves.joined(separator: ", ")) }
                     if let d = detail, !d.bounties.isEmpty {
-                        metaRow("Ödül", Fmt.money(d.bounties.reduce(0) { $0 + $1.amount + $1.bonus }))
+                        metaRow(L("Ödül"), Fmt.money(d.bounties.reduce(0) { $0 + $1.amount + $1.bonus }))
                     }
                 }
             }
@@ -121,7 +121,7 @@ struct ReportReaderView: View {
     @ViewBuilder
     private func contentCards(_ d: ReportDetail) -> some View {
         if let info = d.vulnerabilityInformation {
-            ReaderCard(title: "Zafiyet Bilgisi", icon: "doc.text", trailing: {
+            ReaderCard(title: L("Zafiyet Bilgisi"), icon: "doc.text", trailing: {
                 Button {
                     UIPasteboard.general.string = info
                 } label: {
@@ -133,7 +133,7 @@ struct ReportReaderView: View {
             }
         } else {
             ReaderCard {
-                Label("Bu raporun içeriği API'den gelmedi. HackerOne tam içeriği yalnızca rapor sahibine verir.",
+                Label(L("Bu raporun içeriği API'den gelmedi. HackerOne tam içeriği yalnızca rapor sahibine verir."),
                       systemImage: "lock")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -141,13 +141,13 @@ struct ReportReaderView: View {
         }
 
         if let impact = d.impact {
-            ReaderCard(title: "Etki", icon: "bolt") {
+            ReaderCard(title: L("Etki"), icon: "bolt") {
                 MarkdownView(impact, onAttachment: { openAttachment($0, in: d) }, onLink: { safariURL = $0 })
             }
         }
 
         if !d.attachments.isEmpty {
-            ReaderCard(title: "Ekler (\(d.attachments.count))", icon: "paperclip") {
+            ReaderCard(title: LF("Ekler (%@)", "\(d.attachments.count)"), icon: "paperclip") {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(d.attachments) { at in
                         Button { pendingAttachment = at } label: {
@@ -167,17 +167,17 @@ struct ReportReaderView: View {
                         .buttonStyle(.plain)
                         .disabled(at.url == nil)
                     }
-                    Text("Ekler PoC içerebilir; otomatik açılmaz. Bağlantılar 60 dk geçerli — dolduysa aşağı çekip yenile.")
+                    Text(L("Ekler PoC içerebilir; otomatik açılmaz. Bağlantılar 60 dk geçerli — dolduysa aşağı çekip yenile."))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }
 
         if !d.activities.isEmpty {
-            ReaderCard(title: "Aktivite", icon: "clock.arrow.circlepath", trailing: {
+            ReaderCard(title: L("Aktivite"), icon: "clock.arrow.circlepath", trailing: {
                 Picker("", selection: $onlyComments) {
-                    Text("Tümü").tag(false)
-                    Text("Yorumlar").tag(true)
+                    Text(L("Tümü")).tag(false)
+                    Text(L("Yorumlar")).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 150)
@@ -218,6 +218,8 @@ struct ReportReaderView: View {
         do {
             detail = try await api.report(id: reportID)
             error = nil
+        } catch is CancellationError {
+            // İptal: hata gösterme.
         } catch {
             self.error = error.localizedDescription
         }
@@ -320,7 +322,7 @@ struct TimelineRow: View {
                     if let actor = activity.actor {
                         Text(actor).font(.subheadline.weight(.semibold))
                     }
-                    Text(isComment ? "yorum yaptı" : activity.label.lowercased())
+                    Text(isComment ? L("yorum yaptı") : activity.label.lowercased(with: AppLanguage.current.locale))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -335,7 +337,7 @@ struct TimelineRow: View {
                         .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
                 }
                 if activity.attachmentCount > 0 {
-                    Label("\(activity.attachmentCount) ek", systemImage: "paperclip")
+                    Label(LF("%@ ek", "\(activity.attachmentCount)"), systemImage: "paperclip")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

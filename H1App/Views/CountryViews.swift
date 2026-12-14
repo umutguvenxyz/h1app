@@ -27,23 +27,23 @@ struct CountryPickerView: View {
             List {
                 Group {
                     if search.isEmpty {
-                        Section("Önerilen") {
+                        Section(L("Önerilen")) {
                             row(Countries.deviceRegion)
                             ForEach(tracked.filter { $0 != Countries.deviceRegion }, id: \.self) { row($0) }
                         }
                     }
-                    Section(search.isEmpty ? "Tüm ülkeler" : "Sonuçlar") {
+                    Section(search.isEmpty ? L("Tüm ülkeler") : L("Sonuçlar")) {
                         ForEach(filtered, id: \.self) { row($0) }
                     }
                 }
                 .listRowBackground(Theme.surface)
             }
             .h1Background()
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Ülke ara")
-            .navigationTitle("Ülke seç")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Ülke ara"))
+            .navigationTitle(L("Ülke seç"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Kapat")) { dismiss() } }
             }
         }
     }
@@ -92,7 +92,7 @@ struct HackerListEditor: View {
                     Section {
                         HStack(spacing: 10) {
                             Image(systemName: "at").foregroundStyle(.secondary)
-                            TextField("kullanıcı adı", text: $input)
+                            TextField(L("kullanıcı adı"), text: $input)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($inputFocused)
@@ -105,14 +105,14 @@ struct HackerListEditor: View {
                             .disabled(pending.isEmpty)
                         }
                     } header: {
-                        Text("Araştırmacı ekle")
+                        Text(L("Araştırmacı ekle"))
                     } footer: {
-                        Text("Birden çok kullanıcıyı virgül, boşluk ya da satırla ayırıp tek seferde yapıştırabilirsin.")
+                        Text(L("Birden çok kullanıcıyı virgül, boşluk ya da satırla ayırıp tek seferde yapıştırabilirsin."))
                     }
 
                     Section {
                         if users.isEmpty {
-                            Text("Henüz kimse eklenmedi").foregroundStyle(.secondary)
+                            Text(L("Henüz kimse eklenmedi")).foregroundStyle(.secondary)
                         }
                         ForEach(users, id: \.self) { u in
                             HStack(spacing: 10) {
@@ -127,9 +127,9 @@ struct HackerListEditor: View {
                         .onDelete { users.remove(atOffsets: $0) }
                         .onMove { users.move(fromOffsets: $0, toOffset: $1) }
                     } header: {
-                        Text("\(users.count) araştırmacı")
+                        Text(LF("%@ araştırmacı", "\(users.count)"))
                     } footer: {
-                        Text("HackerOne API'si ülkeye göre filtrelemeye izin vermiyor; bu akış yalnızca buraya eklediğin kullanıcıların raporlarını gösterir.")
+                        Text(L("HackerOne API'si ülkeye göre filtrelemeye izin vermiyor; bu akış yalnızca buraya eklediğin kullanıcıların raporlarını gösterir."))
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -138,9 +138,9 @@ struct HackerListEditor: View {
             .navigationTitle("\(Countries.flag(country)) \(Countries.name(country))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Vazgeç")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Kaydet") { save(); dismiss() }.bold()
+                    Button(L("Kaydet")) { save(); dismiss() }.bold()
                 }
                 ToolbarItem(placement: .topBarTrailing) { EditButton() }
             }

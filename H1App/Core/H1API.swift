@@ -18,14 +18,14 @@ enum H1Error: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unauthorized(let d):
-            return "Kimlik doğrulama başarısız (401). API kullanıcı adı / token'ı kontrol et." + (d.map { "\n\($0)" } ?? "")
-        case .forbidden: return "Bu kaynağa erişim yetkin yok (403)."
-        case .rateLimited: return "HackerOne istek limitine ulaşıldı (429). Biraz bekleyip tekrar dene."
-        case .localRateLimit: return "Çok fazla istek gönderildi. API kurallarına uymak için bir dakika bekle."
-        case .notFound: return "Bulunamadı (404)."
-        case .http(let code, let d): return "Sunucu hatası (\(code))." + (d.map { "\n\($0)" } ?? "")
-        case .decoding: return "Sunucu yanıtı okunamadı."
-        case .network(let m): return "Ağ hatası: \(m)"
+            return L("Kimlik doğrulama başarısız (401). API kullanıcı adı / token'ı kontrol et.") + (d.map { "\n\($0)" } ?? "")
+        case .forbidden: return L("Bu kaynağa erişim yetkin yok (403).")
+        case .rateLimited: return L("HackerOne istek limitine ulaşıldı (429). Biraz bekleyip tekrar dene.")
+        case .localRateLimit: return L("Çok fazla istek gönderildi. API kurallarına uymak için bir dakika bekle.")
+        case .notFound: return L("Bulunamadı (404).")
+        case .http(let code, let d): return LF("Sunucu hatası (%@).", "\(code)") + (d.map { "\n\($0)" } ?? "")
+        case .decoding: return L("Sunucu yanıtı okunamadı.")
+        case .network(let m): return LF("Ağ hatası: %@", m)
         }
     }
 }
@@ -52,14 +52,14 @@ final class H1API {
         // HackerOne okuma limiti 600 istek/dk. Uygulama kendini bunun yarısında durdurur.
         guard RateGuard.shared.allow() else { throw H1Error.localRateLimit }
         guard var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
-            throw H1Error.network("Geçersiz URL")
+            throw H1Error.network(L("Geçersiz URL"))
         }
         if !query.isEmpty {
             comps.queryItems = query
             // URLComponents '+' karakterini kodlamaz; sunucu onu boşluk sanmasın.
             comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
-        guard let url = comps.url else { throw H1Error.network("Geçersiz URL") }
+        guard let url = comps.url else { throw H1Error.network(L("Geçersiz URL")) }
 
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
@@ -72,9 +72,13 @@ final class H1API {
         do {
             (data, response) = try await session.data(for: req)
         } catch {
+            // İptal edilen istek (ekrandan çıkıldı, yenileme yarıda kaldı) hata değildir.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
             throw H1Error.network(error.localizedDescription)
         }
-        guard let http = response as? HTTPURLResponse else { throw H1Error.network("Yanıt yok") }
+        guard let http = response as? HTTPURLResponse else { throw H1Error.network(L("Yanıt yok")) }
 
         let json = try? JSONDecoder().decode(JSONValue.self, from: data)
         let detail = json?["errors"].array.first?["detail"].string ?? json?["errors"].array.first?["title"].string

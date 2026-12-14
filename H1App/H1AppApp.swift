@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct H1AppApp: App {
@@ -28,19 +29,37 @@ struct RootView: View {
     @AppStorage(SettingsKey.accent) private var accent: AccentChoice = .h1
     @AppStorage(SettingsKey.lock) private var lockEnabled = false
     @State private var locked = UserDefaults.standard.bool(forKey: SettingsKey.lock)
+    @AppStorage(AppLanguage.key, store: AppLanguage.store) private var language = ""
 
     var body: some View {
+        Group {
+            if language.isEmpty {
+                LanguagePickerView { chosen in
+                    withAnimation { language = chosen.rawValue }
+                }
+            } else {
+                main
+                    .id(language)   // dil değişince bütün arayüzü yeniden kur
+            }
+        }
+        .environment(\.locale, AppLanguage.current.locale)
+        .preferredColorScheme(theme.scheme)
+        .tint(accent.color)
+        .onChange(of: language) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
+    }
+
+    private var main: some View {
         ZStack {
             if app.api == nil {
                 LoginView()
             } else {
                 TabView {
                     ProfileView()
-                        .tabItem { Label("Profil", systemImage: "person.crop.circle") }
+                        .tabItem { Label(L("Profil"), systemImage: "person.crop.circle") }
                     HacktivityView()
-                        .tabItem { Label("Raporlar", systemImage: "globe") }
+                        .tabItem { Label(L("Raporlar"), systemImage: "globe") }
                     SettingsView()
-                        .tabItem { Label("Ayarlar", systemImage: "gearshape") }
+                        .tabItem { Label(L("Ayarlar"), systemImage: "gearshape") }
                 }
             }
 
@@ -50,8 +69,6 @@ struct RootView: View {
                     .zIndex(1)
             }
         }
-        .preferredColorScheme(theme.scheme)
-        .tint(accent.color)
         .onAppear { UIKitTint.apply() }
         .onChange(of: accent) { _, _ in UIKitTint.apply() }
         .onChange(of: scenePhase) { _, phase in
@@ -71,14 +88,14 @@ struct LockView: View {
                 Image(systemName: "lock.shield.fill")
                     .font(.system(size: 56))
                     .foregroundStyle(.tint)
-                Text("H1 kilitli").font(.title2.bold())
+                Text(L("H1 kilitli")).font(.title2.bold())
                 if failed {
-                    Text("Doğrulama başarısız").font(.footnote).foregroundStyle(.secondary)
+                    Text(L("Doğrulama başarısız")).font(.footnote).foregroundStyle(.secondary)
                 }
                 Button {
                     Task { await unlock() }
                 } label: {
-                    Label("\(Biometrics.label) ile aç", systemImage: "faceid")
+                    Label(LF("%@ ile aç", "\(Biometrics.label)"), systemImage: "faceid")
                         .padding(.horizontal, 8)
                 }
                 .buttonStyle(.borderedProminent)
@@ -88,7 +105,7 @@ struct LockView: View {
     }
 
     private func unlock() async {
-        if await Biometrics.authenticate(reason: "H1 uygulamasının kilidini aç") {
+        if await Biometrics.authenticate(reason: L("H1 uygulamasının kilidini aç")) {
             onUnlock()
         } else {
             failed = true

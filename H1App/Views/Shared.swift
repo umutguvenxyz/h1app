@@ -9,13 +9,14 @@ enum Fmt {
         guard let v else { return "—" }
         let code = (currency ?? "USD").uppercased()
         let whole = v == v.rounded()
-        let key = code + (whole ? "0" : "2")
+        let key = AppLanguage.current.rawValue + code + (whole ? "0" : "2")
         let f: NumberFormatter
         if let cached = moneyFormatters[key] {
             f = cached
         } else {
             f = NumberFormatter()
             f.numberStyle = .currency
+            f.locale = AppLanguage.current.locale
             f.currencyCode = code
             f.maximumFractionDigits = whole ? 0 : 2
             moneyFormatters[key] = f
@@ -25,17 +26,17 @@ enum Fmt {
 
     static func number(_ v: Double?, digits: Int = 0) -> String {
         guard let v else { return "—" }
-        return v.formatted(.number.precision(.fractionLength(digits)))
+        return v.formatted(.number.precision(.fractionLength(digits)).locale(AppLanguage.current.locale))
     }
 
     static func date(_ d: Date?) -> String {
         guard let d else { return "—" }
-        return d.formatted(date: .abbreviated, time: .omitted)
+        return d.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: AppLanguage.current.locale))
     }
 
     static func relative(_ d: Date?) -> String {
         guard let d else { return "" }
-        return d.formatted(.relative(presentation: .named))
+        return d.formatted(.relative(presentation: .named).locale(AppLanguage.current.locale))
     }
 
     static func bytes(_ n: Int) -> String {
@@ -44,16 +45,16 @@ enum Fmt {
 
     static func stateLabel(_ s: String) -> String {
         switch s {
-        case "new": return "Yeni"
-        case "triaged": return "Triaged"
-        case "needs-more-info": return "Bilgi istendi"
-        case "resolved": return "Çözüldü"
-        case "informative": return "Informative"
-        case "not-applicable": return "N/A"
-        case "duplicate": return "Duplicate"
-        case "spam": return "Spam"
-        case "retesting": return "Retest"
-        case "pending-program-review": return "İncelemede"
+        case "new": return L("Yeni")
+        case "triaged": return L("Triaged")
+        case "needs-more-info": return L("Bilgi istendi")
+        case "resolved": return L("Çözüldü")
+        case "informative": return L("Informative")
+        case "not-applicable": return L("N/A")
+        case "duplicate": return L("Duplicate")
+        case "spam": return L("Spam")
+        case "retesting": return L("Retest")
+        case "pending-program-review": return L("İncelemede")
         default: return s.capitalized
         }
     }

@@ -15,10 +15,10 @@ enum HacktivitySort: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .latest: return "Son aktivite"
-        case .disclosed: return "Açıklanma tarihi"
-        case .bounty: return "En yüksek ödül"
-        case .votes: return "En çok oy"
+        case .latest: return L("Son aktivite")
+        case .disclosed: return L("Açıklanma tarihi")
+        case .bounty: return L("En yüksek ödül")
+        case .votes: return L("En çok oy")
         }
     }
 }
@@ -59,8 +59,8 @@ struct HacktivityView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Kapsam", selection: $scope) {
-                    Text("🌍 Global").tag(FeedScope.world)
+                Picker(L("Kapsam"), selection: $scope) {
+                    Text(L("🌍 Global")).tag(FeedScope.world)
                     Text("\(Countries.flag(country)) \(Countries.name(country))").tag(FeedScope.country)
                 }
                 .pickerStyle(.segmented)
@@ -76,7 +76,7 @@ struct HacktivityView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        FilterChip(title: "Tümü", selected: severity == nil) { severity = nil }
+                        FilterChip(title: L("Tümü"), selected: severity == nil) { severity = nil }
                         ForEach(["critical", "high", "medium", "low"], id: \.self) { s in
                             FilterChip(title: s.capitalized, selected: severity == s, color: SeverityBadge.color(s)) {
                                 severity = severity == s ? nil : s
@@ -90,12 +90,12 @@ struct HacktivityView: View {
 
                 if scope == .country && countryUsers.isEmpty {
                     ContentUnavailableView {
-                        Label("\(Countries.name(country)) listesi boş", systemImage: "person.3")
+                        Label(LF("%@ listesi boş", "\(Countries.name(country))"), systemImage: "person.3")
                     } description: {
-                        Text("HackerOne API'si ülkeye göre filtrelemeye izin vermiyor. Takip etmek istediğin araştırmacıları ekle; bu akış onların raporlarını gösterir.")
+                        Text(L("HackerOne API'si ülkeye göre filtrelemeye izin vermiyor. Takip etmek istediğin araştırmacıları ekle; bu akış onların raporlarını gösterir."))
                     } actions: {
-                        Button("Araştırmacı ekle") { editingList = true }.buttonStyle(.borderedProminent)
-                        Button("Başka ülke seç") { pickingCountry = true }
+                        Button(L("Araştırmacı ekle")) { editingList = true }.buttonStyle(.borderedProminent)
+                        Button(L("Başka ülke seç")) { pickingCountry = true }
                     }
                     .frame(maxHeight: .infinity)
                 } else {
@@ -105,9 +105,9 @@ struct HacktivityView: View {
             }
             .animation(.snappy, value: scope)
             .background(Theme.background)
-            .navigationTitle("Hacktivity")
+            .navigationTitle(L("Hacktivity"))
             .navigationDestination(for: HacktivityItem.self) { HacktivityDetailView(item: $0) }
-            .searchable(text: $searchText, prompt: "örn. cwe:XSS veya team:gitlab")
+            .searchable(text: $searchText, prompt: L("örn. cwe:XSS veya team:gitlab"))
             .onSubmit(of: .search) { submittedSearch = searchText }
             .onChange(of: searchText) { _, new in if new.isEmpty { submittedSearch = "" } }
             .toolbar {
@@ -120,13 +120,13 @@ struct HacktivityView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Picker("Sıralama", selection: $sort) {
+                        Picker(L("Sıralama"), selection: $sort) {
                             ForEach(HacktivitySort.allCases) { Text($0.label).tag($0) }
                         }
-                        Toggle("Sadece açıklananlar", isOn: $disclosedOnly)
+                        Toggle(L("Sadece açıklananlar"), isOn: $disclosedOnly)
                         Divider()
-                        Button("Ülke değiştir", systemImage: "globe") { pickingCountry = true }
-                        Button("\(Countries.name(country)) listesini düzenle", systemImage: "person.3") { editingList = true }
+                        Button(L("Ülke değiştir"), systemImage: "globe") { pickingCountry = true }
+                        Button(LF("%@ listesini düzenle", "\(Countries.name(country))"), systemImage: "person.3") { editingList = true }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                     }
@@ -147,7 +147,7 @@ struct HacktivityView: View {
                 .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
                 Text(Countries.name(country)).font(.subheadline.weight(.semibold))
-                Text(countryUsers.isEmpty ? "Henüz kimse takip edilmiyor" : "\(countryUsers.count) araştırmacı takip ediliyor")
+                Text(countryUsers.isEmpty ? L("Henüz kimse takip edilmiyor") : LF("%@ araştırmacı takip ediliyor", "\(countryUsers.count)"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -157,13 +157,13 @@ struct HacktivityView: View {
                     .frame(width: 34, height: 34)
                     .background(Color.accentColor.opacity(0.15), in: Circle())
             }
-            .accessibilityLabel("Listeyi düzenle")
+            .accessibilityLabel(L("Listeyi düzenle"))
             Button { pickingCountry = true } label: {
                 Image(systemName: "globe")
                     .frame(width: 34, height: 34)
                     .background(Color.accentColor.opacity(0.15), in: Circle())
             }
-            .accessibilityLabel("Ülke değiştir")
+            .accessibilityLabel(L("Ülke değiştir"))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.tint)
@@ -204,19 +204,19 @@ struct HacktivityFeed: View {
                                 bookmarks.toggle(item)
                             } label: {
                                 bookmarks.contains(item)
-                                    ? Label("Kaldır", systemImage: "bookmark.slash")
-                                    : Label("Kaydet", systemImage: "bookmark")
+                                    ? Label(L("Kaldır"), systemImage: "bookmark.slash")
+                                    : Label(L("Kaydet"), systemImage: "bookmark")
                             }
                             .tint(.orange)
                         }
                         .contextMenu {
-                            Button(bookmarks.contains(item) ? "Kayıtlılardan çıkar" : "Kaydet",
+                            Button(bookmarks.contains(item) ? L("Kayıtlılardan çıkar") : L("Kaydet"),
                                    systemImage: bookmarks.contains(item) ? "bookmark.slash" : "bookmark") {
                                 bookmarks.toggle(item)
                             }
                             if let url = item.url {
-                                ShareLink(item: url) { Label("Paylaş", systemImage: "square.and.arrow.up") }
-                                Button("Safari'de aç", systemImage: "safari") { safariURL = url }
+                                ShareLink(item: url) { Label(L("Paylaş"), systemImage: "square.and.arrow.up") }
+                                Button(L("Safari'de aç"), systemImage: "safari") { safariURL = url }
                             }
                         }
                 }
@@ -226,11 +226,11 @@ struct HacktivityFeed: View {
                 if let error {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(error).foregroundStyle(.red).font(.footnote)
-                        Button("Tekrar dene") { Task { await loadMore() } }
+                        Button(L("Tekrar dene")) { Task { await loadMore() } }
                     }
                 }
                 if !loading && items.isEmpty && error == nil && !hasNext {
-                    ContentUnavailableView("Sonuç yok", systemImage: "tray")
+                    ContentUnavailableView(L("Sonuç yok"), systemImage: "tray")
                         .listRowSeparator(.hidden)
                 }
             }
@@ -240,14 +240,15 @@ struct HacktivityFeed: View {
         .listStyle(.plain)
         .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
         .task {
-            guard items.isEmpty else { return }
-            if let cached = DiskCache.load([HacktivityItem].self, key: cacheKey), !cached.isEmpty {
+            // Önbellekten gösterilen ya da hiç yüklenmemiş liste tazelenir.
+            guard items.isEmpty || showingCached else { return }
+            if items.isEmpty, let cached = DiskCache.load([HacktivityItem].self, key: cacheKey), !cached.isEmpty {
                 items = cached
                 showingCached = true
             }
-            await reload()
+            await Task { await reload() }.value
         }
-        .refreshable { await reload() }
+        .refreshable { await Task { await reload() }.value }
     }
 
     private func reload() async {
@@ -262,6 +263,8 @@ struct HacktivityFeed: View {
             error = nil
             showingCached = false
             DiskCache.save(result.items, key: cacheKey)
+        } catch is CancellationError {
+            // İptal: hata gösterme.
         } catch {
             self.error = error.localizedDescription
         }
@@ -279,6 +282,8 @@ struct HacktivityFeed: View {
             items += result.items.filter { !existing.contains($0.id) }
             hasNext = result.hasNext && !result.items.isEmpty
             page += 1
+        } catch is CancellationError {
+            // İptal: hata gösterme.
         } catch {
             self.error = error.localizedDescription
         }
@@ -352,20 +357,20 @@ struct HacktivityDetailView: View {
                     Section {
                         Text(summary).font(.callout).textSelection(.enabled)
                     } header: {
-                        Text("Özet")
+                        Text(L("Özet"))
                     } footer: {
-                        Text("HackerOne API'si başkalarının raporları için yalnızca bu özeti verir; tam metin HackerOne sayfasında okunur.")
+                        Text(L("HackerOne API'si başkalarının raporları için yalnızca bu özeti verir; tam metin HackerOne sayfasında okunur."))
                     }
                 }
-                Section("Detaylar") {
-                    LabeledContent("Rapor #", value: item.id)
+                Section(L("Detaylar")) {
+                    LabeledContent(L("Rapor #"), value: item.id)
                     if let r = item.reporterUsername {
                         NavigationLink {
                             HacktivityFeed(query: "reporter:\(r) AND disclosed:true", sort: "-disclosed_at")
                                 .navigationTitle("@\(r)")
                                 .navigationBarTitleDisplayMode(.inline)
                         } label: {
-                            LabeledContent("Araştırmacı", value: "@\(r)")
+                            LabeledContent(L("Araştırmacı"), value: "@\(r)")
                         }
                     }
                     if let p = item.programName, let h = item.programHandle {
@@ -374,29 +379,29 @@ struct HacktivityDetailView: View {
                                 .navigationTitle(p)
                                 .navigationBarTitleDisplayMode(.inline)
                         } label: {
-                            LabeledContent("Program", value: p)
+                            LabeledContent(L("Program"), value: p)
                         }
                     }
-                    if let b = item.bounty, b > 0 { LabeledContent("Ödül", value: Fmt.money(b, currency: item.currency)) }
-                    LabeledContent("Oy", value: "\(item.votes)")
-                    if let c = item.cwe { LabeledContent("CWE", value: c) }
-                    if !item.cveIds.isEmpty { LabeledContent("CVE", value: item.cveIds.joined(separator: ", ")) }
-                    if item.submittedAt != nil { LabeledContent("Gönderildi", value: Fmt.date(item.submittedAt)) }
-                    if item.disclosedAt != nil { LabeledContent("Açıklandı", value: Fmt.date(item.disclosedAt)) }
+                    if let b = item.bounty, b > 0 { LabeledContent(L("Ödül"), value: Fmt.money(b, currency: item.currency)) }
+                    LabeledContent(L("Oy"), value: "\(item.votes)")
+                    if let c = item.cwe { LabeledContent(L("CWE"), value: c) }
+                    if !item.cveIds.isEmpty { LabeledContent(L("CVE"), value: item.cveIds.joined(separator: ", ")) }
+                    if item.submittedAt != nil { LabeledContent(L("Gönderildi"), value: Fmt.date(item.submittedAt)) }
+                    if item.disclosedAt != nil { LabeledContent(L("Açıklandı"), value: Fmt.date(item.disclosedAt)) }
                 }
                 Section {
                     if isMine {
                         NavigationLink {
                             ReportReaderView(reportID: item.id)
                         } label: {
-                            Label("Raporumu app'te oku", systemImage: "doc.text.magnifyingglass")
+                            Label(L("Raporumu app'te oku"), systemImage: "doc.text.magnifyingglass")
                         }
                     }
                     if let url = item.url {
-                        Button { safariURL = url } label: { Label("Raporun tamamını HackerOne'da oku", systemImage: "safari") }
+                        Button { safariURL = url } label: { Label(L("Raporun tamamını HackerOne'da oku"), systemImage: "safari") }
                     }
                     if let r = item.reporterUsername, let url = URL(string: "https://hackerone.com/\(r)") {
-                        Button { safariURL = url } label: { Label("@\(r) profili", systemImage: "person") }
+                        Button { safariURL = url } label: { Label(LF("@%@ profili", "\(r)"), systemImage: "person") }
                     }
                 }
             }
@@ -438,12 +443,12 @@ struct SavedReportsView: View {
         .h1Background()
         .overlay {
             if bookmarks.items.isEmpty {
-                ContentUnavailableView("Kayıtlı rapor yok",
+                ContentUnavailableView(L("Kayıtlı rapor yok"),
                                        systemImage: "bookmark",
-                                       description: Text("Bir raporu sola kaydırarak ya da detay sayfasındaki yer imi simgesiyle kaydedebilirsin."))
+                                       description: Text(L("Bir raporu sola kaydırarak ya da detay sayfasındaki yer imi simgesiyle kaydedebilirsin.")))
             }
         }
-        .navigationTitle("Kaydedilenler")
+        .navigationTitle(L("Kaydedilenler"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if !bookmarks.items.isEmpty { EditButton() } }
     }

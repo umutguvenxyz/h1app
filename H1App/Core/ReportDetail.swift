@@ -14,29 +14,29 @@ struct ReportDetail {
 
         var label: String {
             switch type {
-            case "activity-comment": return "Yorum"
-            case "activity-bug-triaged": return "Triaged"
-            case "activity-bug-resolved": return "Çözüldü"
-            case "activity-bug-duplicate": return "Duplicate"
-            case "activity-bug-informative": return "Informative"
-            case "activity-bug-not-applicable": return "N/A"
-            case "activity-bug-needs-more-info": return "Bilgi istendi"
-            case "activity-bug-new": return "Yeni"
-            case "activity-bug-reopened": return "Yeniden açıldı"
-            case "activity-bug-spam": return "Spam"
-            case "activity-bounty-awarded": return "Ödül verildi"
-            case "activity-bounty-suggested": return "Ödül önerildi"
-            case "activity-swag-awarded": return "Swag verildi"
-            case "activity-report-severity-updated": return "Önem derecesi güncellendi"
-            case "activity-report-title-updated": return "Başlık güncellendi"
-            case "activity-report-vulnerability-types-updated": return "Zafiyet türü güncellendi"
-            case "activity-agreed-on-going-public": return "Açıklama onaylandı"
-            case "activity-report-became-public": return "Herkese açıldı"
-            case "activity-cancelled-disclosure-request": return "Açıklama isteği iptal"
-            case "activity-hacker-requested-mediation": return "Arabuluculuk istendi"
-            case "activity-changed-scope": return "Kapsam değişti"
-            case "activity-cve-id-added": return "CVE eklendi"
-            case "activity-user-assigned-to-bug", "activity-group-assigned-to-bug", "activity-nobody-assigned-to-bug": return "Atama"
+            case "activity-comment": return L("Yorum")
+            case "activity-bug-triaged": return L("Triaged")
+            case "activity-bug-resolved": return L("Çözüldü")
+            case "activity-bug-duplicate": return L("Duplicate")
+            case "activity-bug-informative": return L("Informative")
+            case "activity-bug-not-applicable": return L("N/A")
+            case "activity-bug-needs-more-info": return L("Bilgi istendi")
+            case "activity-bug-new": return L("Yeni")
+            case "activity-bug-reopened": return L("Yeniden açıldı")
+            case "activity-bug-spam": return L("Spam")
+            case "activity-bounty-awarded": return L("Ödül verildi")
+            case "activity-bounty-suggested": return L("Ödül önerildi")
+            case "activity-swag-awarded": return L("Swag verildi")
+            case "activity-report-severity-updated": return L("Önem derecesi güncellendi")
+            case "activity-report-title-updated": return L("Başlık güncellendi")
+            case "activity-report-vulnerability-types-updated": return L("Zafiyet türü güncellendi")
+            case "activity-agreed-on-going-public": return L("Açıklama onaylandı")
+            case "activity-report-became-public": return L("Herkese açıldı")
+            case "activity-cancelled-disclosure-request": return L("Açıklama isteği iptal")
+            case "activity-hacker-requested-mediation": return L("Arabuluculuk istendi")
+            case "activity-changed-scope": return L("Kapsam değişti")
+            case "activity-cve-id-added": return L("CVE eklendi")
+            case "activity-user-assigned-to-bug", "activity-group-assigned-to-bug", "activity-nobody-assigned-to-bug": return L("Atama")
             case "activity-report-retest-approved", "activity-report-retest-rejected", "activity-report-collaborator-invited": return type.replacingOccurrences(of: "activity-", with: "").replacingOccurrences(of: "-", with: " ").capitalized
             default:
                 return type.replacingOccurrences(of: "activity-", with: "").replacingOccurrences(of: "-", with: " ").capitalized
@@ -98,7 +98,7 @@ struct ReportDetail {
         let r = j["relationships"]
 
         id = j["id"].string ?? ""
-        title = a["title"].string ?? "(Başlıksız)"
+        title = a["title"].string ?? L("(Başlıksız)")
         state = a["state"].string ?? a["substate"].string
         vulnerabilityInformation = a["vulnerability_information"].string
         impact = a["impact"].string

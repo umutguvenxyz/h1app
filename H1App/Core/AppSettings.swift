@@ -19,9 +19,9 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: return "Sistem"
-        case .light: return "Açık"
-        case .dark: return "Koyu"
+        case .system: return L("Sistem")
+        case .light: return L("Açık")
+        case .dark: return L("Koyu")
         }
     }
     var scheme: ColorScheme? {
@@ -78,12 +78,12 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .h1: return "HackerOne moru"
-        case .violet: return "Eflatun"
-        case .crimson: return "Kırmızı"
-        case .blue: return "Mavi"
-        case .green: return "Yeşil"
-        case .orange: return "Turuncu"
+        case .h1: return L("HackerOne moru")
+        case .violet: return L("Eflatun")
+        case .crimson: return L("Kırmızı")
+        case .blue: return L("Mavi")
+        case .green: return L("Yeşil")
+        case .orange: return L("Turuncu")
         }
     }
     var color: Color {
@@ -107,9 +107,9 @@ enum Biometrics {
         let ctx = LAContext()
         _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
         switch ctx.biometryType {
-        case .faceID: return "Face ID"
-        case .touchID: return "Touch ID"
-        default: return "Cihaz şifresi"
+        case .faceID: return L("Face ID")
+        case .touchID: return L("Touch ID")
+        default: return L("Cihaz şifresi")
         }
     }
 

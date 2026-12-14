@@ -21,14 +21,22 @@ enum Countries {
     }
 
     static func name(_ code: String) -> String {
-        Locale.current.localizedString(forRegionCode: code) ?? code
+        AppLanguage.current.locale.localizedString(forRegionCode: code) ?? code
     }
 
-    /// Tüm ülkeler, cihaz dilindeki ada göre sıralı.
-    static let all: [String] = Locale.Region.isoRegions
-        .map { $0.identifier.uppercased() }
-        .filter { isValid($0) && Locale.current.localizedString(forRegionCode: $0) != nil }
-        .sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+    private static var cache: [AppLanguage: [String]] = [:]
+
+    /// Tüm ülkeler, uygulama dilindeki ada göre sıralı (dil başına bir kez hesaplanır).
+    static var all: [String] {
+        let lang = AppLanguage.current
+        if let hit = cache[lang] { return hit }
+        let list = Locale.Region.isoRegions
+            .map { $0.identifier.uppercased() }
+            .filter { isValid($0) && lang.locale.localizedString(forRegionCode: $0) != nil }
+            .sorted { name($0).compare(name($1), locale: lang.locale) == .orderedAscending }
+        cache[lang] = list
+        return list
+    }
 }
 
 /// Kullanıcı adı listesini ayrıştırır (virgül, boşluk ya da satırla ayrılmış; @ işareti atılır; tekrarlar elenir).

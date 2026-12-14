@@ -63,6 +63,7 @@
 - **Face ID lock**
 - Dark and light themes, 6 accent colors
 - Disk cache, so **data shows instantly** on launch
+- **English and Turkish**, picked on first launch; errors, dates and currency follow the language
 
 </td>
 </tr>
@@ -216,7 +217,6 @@ H1 follows HackerOne's [Hacker API](https://api.hackerone.com/getting-started-ha
 - [ ] Program discovery: bounty programs and newly launched programs
 - [ ] Local notifications when a report's state changes
 - [ ] Personal notes on saved reports
-- [ ] English interface
 - [ ] iPad layout
 
 ## ⚖️ Disclaimer

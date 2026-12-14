@@ -53,7 +53,7 @@ struct WidgetSnapshot: Codable {
 
     static func compactMoney(_ v: Double?) -> String {
         guard let v else { return "—" }
-        return "$" + v.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
+        return "$" + v.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(AppLanguage.current.locale))
     }
 
     static let placeholder = WidgetSnapshot(

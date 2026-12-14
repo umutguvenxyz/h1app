@@ -399,7 +399,7 @@ struct CodeBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(lang?.uppercased() ?? "KOD")
+                Text(lang?.uppercased() ?? L("KOD"))
                     .font(.caption2.weight(.semibold).monospaced())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -411,7 +411,7 @@ struct CodeBlockView: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "Kopyalandı" : "Kopyala", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? L("Kopyalandı") : L("Kopyala"), systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.caption2.weight(.medium))
                 }
                 .buttonStyle(.borderless)
