@@ -11,6 +11,13 @@ struct ReportDetail {
         let actor: String?
         let createdAt: Date?
         let attachmentCount: Int
+        /// Yalnızca ödül aktivitelerinde (activity-bounty-awarded / -suggested).
+        var bountyAmount: Double = 0
+        var bonusAmount: Double = 0
+        /// Aktiviteyi kullanıcı değil program hesabı yaptıysa (otomatik işlemler vb.).
+        var actorIsProgram = false
+
+        var isComment: Bool { type == "activity-comment" }
 
         var label: String {
             switch type {
@@ -124,14 +131,18 @@ struct ReportDetail {
 
         activities = r["activities"]["data"].array.map { act in
             let aa = act["attributes"]
-            let actor = act["relationships"]["actor"]["data"]["attributes"]
+            let actorData = act["relationships"]["actor"]["data"]
+            let actor = actorData["attributes"]
             return Activity(
                 id: act["id"].string ?? UUID().uuidString,
                 type: act["type"].string ?? "activity",
                 message: aa["message"].string,
                 actor: actor["username"].string ?? actor["handle"].string ?? actor["name"].string,
                 createdAt: H1Date.parse(aa["created_at"].string),
-                attachmentCount: act["relationships"]["attachments"]["data"].array.count
+                attachmentCount: act["relationships"]["attachments"]["data"].array.count,
+                bountyAmount: aa["bounty_amount"].double ?? 0,
+                bonusAmount: aa["bonus_amount"].double ?? 0,
+                actorIsProgram: actorData["type"].string == "program"
             )
         }
         .sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }

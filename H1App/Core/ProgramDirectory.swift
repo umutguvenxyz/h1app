@@ -51,6 +51,8 @@ final class ProgramDirectory {
             if !cacheKey.isEmpty {
                 DiskCache.save(ProgramsCache(programs: list, updatedAt: Date()), key: cacheKey)
             }
+            // Yeni programlar / davetler (liste zaten elimizde, ek istek yok).
+            await ProgramDiscovery.process(list)
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription

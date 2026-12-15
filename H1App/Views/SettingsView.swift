@@ -24,11 +24,41 @@ struct SettingsView: View {
     @State private var notifyReports = ReportWatcher.isEnabled
     @State private var notifyHacktivity = HacktivityWatcher.isEnabled
     @State private var notifyPrograms = ProgramWatcher.isEnabled
+    @State private var notifyNewPrograms = ProgramDiscovery.isEnabled
+    @Environment(ReadStore.self) private var reads
     @AppStorage(HacktivityWatcher.sourceKey) private var hvSource: HacktivityWatcher.Source = .followed
     @AppStorage(HacktivityWatcher.severityKey) private var hvSeverity: HacktivityWatcher.MinSeverity = .high
     @State private var notifyDenied = false
     @State private var checking = false
     @State private var checkResult: String?
+    @State private var bgRefreshOff = false
+    @State private var statusTick = Date()
+
+    /// Hangi raporlar için bildirim geleceğini açıkça söyler (çoğu rapor bu filtreye takılır).
+    private var hacktivityScopeHint: String {
+        let src: String
+        switch hvSource {
+        case .global: src = L("Hacktivity'deki tüm raporlar")
+        case .followed: src = LF("Yalnızca takip ettiğin %@ programın raporları", "\(follows.items.count)")
+        case .country: src = L("Yalnızca ülke listendeki araştırmacıların raporları")
+        }
+        let sev = hvSeverity == .any ? L("her önem derecesi") : LF("yalnızca %@", hvSeverity.label)
+        return "ℹ️ " + src + " · " + sev
+    }
+
+    private var hacktivityStatus: String? {
+        _ = statusTick
+        guard let date = UserDefaults.standard.object(forKey: HacktivityWatcher.lastCheckKey) as? Date else {
+            return L("Henüz kontrol yapılmadı")
+        }
+        let when = date.formatted(.relative(presentation: .named))
+        switch UserDefaults.standard.integer(forKey: HacktivityWatcher.lastResultKey) {
+        case -1: return LF("Son kontrol %@ · bağlantı hatası", when)
+        case -2: return LF("Son kontrol %@ · kaynak boş", when)
+        case 0: return LF("Son kontrol %@ · yeni rapor yok", when)
+        case let n: return LF("Son kontrol %@ · %@ yeni rapor bildirildi", when, "\(n)")
+        }
+    }
 
     private var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -128,6 +158,18 @@ struct SettingsView: View {
                                 Text(L("Ülke listen boş. Raporlar sekmesinde ülke akışına araştırmacı ekle."))
                                     .font(.caption).foregroundStyle(.orange)
                             }
+                            Text(hacktivityScopeHint)
+                                .font(.caption).foregroundStyle(.secondary)
+                            if let status = hacktivityStatus {
+                                Text(status).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Toggle(isOn: Binding(get: { notifyNewPrograms }, set: { v in Task { await setWatcher(.newPrograms, v) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(L("Yeni programlar ve davetler"), systemImage: "sparkles")
+                                Text(L("Program listene yeni bir özel program ya da yeni açılan bir program düşünce"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Toggle(isOn: Binding(get: { notifyPrograms }, set: { v in Task { await setWatcher(.programs, v) } })) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -136,13 +178,19 @@ struct SettingsView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                        if bgRefreshOff && (notifyReports || notifyHacktivity || notifyPrograms || notifyNewPrograms) {
+                            Button(L("Arka Planda Yenileme kapalı — app kapalıyken kontrol yapılamaz. Aç")) {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            }
+                            .font(.footnote).tint(.orange)
+                        }
                         if notifyDenied {
                             Button(L("Bildirim izni kapalı — iOS Ayarları'nı aç")) {
                                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                             }
                             .font(.footnote)
                         }
-                        if notifyReports || notifyHacktivity || notifyPrograms {
+                        if notifyReports || notifyHacktivity || notifyPrograms || notifyNewPrograms {
                             Button(L("Test bildirimi gönder")) { Task { await Watchers.sendTest() } }
                             Button {
                                 Task {
@@ -150,6 +198,7 @@ struct SettingsView: View {
                                     let n = await Task { await Watchers.runAll(manual: true) }.value
                                     checking = false
                                     checkResult = n == 0 ? L("Değişiklik yok") : LF("%@ değişiklik bildirildi", "\(n)")
+                                    statusTick = Date()
                                 }
                             } label: {
                                 HStack {
@@ -163,7 +212,7 @@ struct SettingsView: View {
                     } header: {
                         Text(L("Bildirimler"))
                     } footer: {
-                        Text(L("Aynı anda çok sayıda değişiklik olursa tek tek değil, tek bir özet bildirim gelir. Kontrolün ne zaman çalışacağına iOS karar verir; bildirimler birkaç saat gecikebilir. iOS Ayarları'nda Arka Planda Yenileme açık olmalı."))
+                        Text(L("Aynı anda çok sayıda değişiklik olursa tek tek değil, tek bir özet bildirim gelir. App açıkken 5 dakikada bir kontrol edilir. App kapalıyken ne zaman kontrol edileceğine iOS karar verir; bildirimler gecikebilir. App'i uygulama değiştiriciden yukarı kaydırıp kapatırsan veya Düşük Güç Modu açıksa iOS arka planda hiç kontrol yapmaz."))
                     }
 
                     Section(L("Raporlar")) {
@@ -209,6 +258,9 @@ struct SettingsView: View {
                     Section {
                         LabeledContent(L("Önbellek"), value: Fmt.bytes(cacheSize))
                         LabeledContent(L("Favori rapor"), value: "\(bookmarks.items.count)")
+                        if !reads.ids.isEmpty {
+                            Button(LF("Okundu işaretlerini temizle (%@)", "\(reads.ids.count)")) { reads.clear() }
+                        }
                         Button(L("Önbelleği temizle")) {
                             DiskCache.clear()
                             cacheSize = DiskCache.sizeBytes()
@@ -239,7 +291,11 @@ struct SettingsView: View {
             }
             .h1Background()
             .navigationTitle(L("Ayarlar"))
-            .onAppear { cacheSize = DiskCache.sizeBytes() }
+            .onAppear {
+                cacheSize = DiskCache.sizeBytes()
+                bgRefreshOff = UIApplication.shared.backgroundRefreshStatus != .available
+                statusTick = Date()
+            }
             .onChange(of: hvSource) { _, _ in HacktivityWatcher.reset() }
             .onChange(of: hvSeverity) { _, _ in HacktivityWatcher.reset() }
             .sheet(isPresented: $editingList) { HackerListEditor(country: country) }
@@ -250,7 +306,7 @@ struct SettingsView: View {
         }
     }
 
-    private enum WatcherKind { case reports, hacktivity, programs }
+    private enum WatcherKind { case reports, hacktivity, programs, newPrograms }
 
     private func setWatcher(_ kind: WatcherKind, _ on: Bool) async {
         notifyDenied = false
@@ -272,6 +328,10 @@ struct SettingsView: View {
         case .programs:
             ProgramWatcher.isEnabled = on
             notifyPrograms = on
+        case .newPrograms:
+            // Bilinen liste program listesi her yüklendiğinde güncellenir; açınca eski programlar için bildirim gelmez.
+            ProgramDiscovery.isEnabled = on
+            notifyNewPrograms = on
         }
         if on {
             // İlk çalıştırma yalnızca temel durumu kaydeder; eski şeyler için bildirim gelmez.

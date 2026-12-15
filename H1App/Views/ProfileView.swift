@@ -316,6 +316,14 @@ struct ProfileView: View {
                             EarningsView(earnings: d.earnings, balance: d.balance)
                         }
                         Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
+                        GlassLink(icon: "chart.bar.xaxis", title: L("Program istatistiklerin")) {
+                            ProgramStatsView(reports: d.reports)
+                        }
+                        Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
+                        GlassLink(icon: "tablecells", title: L("Kazanç raporu (TL, CSV)")) {
+                            EarningsReportView(earnings: d.earnings)
+                        }
+                        Divider().overlay(.white.opacity(0.08)).padding(.leading, 56)
                         Button {
                             safariURL = URL(string: "https://hackerone.com/leaderboard")
                         } label: {
@@ -658,7 +666,7 @@ struct AllReportsView: View {
                 }
                 Section(LF("%@ rapor", "\(filtered.count)")) {
                     ForEach(filtered) { r in
-                        NavigationLink(value: r) { MyReportRow(report: r) }
+                        NavigationLink { MyReportDetailView(report: r) } label: { MyReportRow(report: r) }
                     }
                 }
             }

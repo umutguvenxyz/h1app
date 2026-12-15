@@ -100,6 +100,15 @@ struct EarningsView: View {
                     }
                 }
 
+                NavigationLink {
+                    EarningsReportView(earnings: earnings)
+                } label: {
+                    GlassCard(padding: 0) {
+                        GlassRow(icon: "tablecells", title: L("Kazanç raporu · TL karşılığı · CSV"))
+                    }
+                }
+                .buttonStyle(.plain)
+
                 GlassCard {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
                         MiniStat(value: Fmt.money(thisYear), label: L("Bu yıl"))

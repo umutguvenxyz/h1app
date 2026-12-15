@@ -64,6 +64,9 @@ struct MyReport: Identifiable, Hashable, Codable {
     let triagedAt: Date?
     let closedAt: Date?
     let disclosedAt: Date?
+    /// Programın ilk yanıtı ve ilk ödül zamanı (istatistikler için; eski önbellekte yoksa nil).
+    let firstProgramActivityAt: Date?
+    let bountyAwardedAt: Date?
     let bountyTotal: Double
     let cveIds: [String]
     let reporter: JSONValue
@@ -87,6 +90,10 @@ struct MyReport: Identifiable, Hashable, Codable {
         triagedAt = H1Date.parse(a["triaged_at"].string)
         closedAt = H1Date.parse(a["closed_at"].string)
         disclosedAt = H1Date.parse(a["disclosed_at"].string)
+        firstProgramActivityAt = H1Date.parse(a["first_program_activity_at"].string)
+        // Ödül zamanı: alan varsa o, yoksa en erken ödül kaydının tarihi.
+        bountyAwardedAt = H1Date.parse(a["bounty_awarded_at"].string)
+            ?? r["bounties"]["data"].array.compactMap { H1Date.parse($0["attributes"]["created_at"].string) }.min()
         cveIds = a["cve_ids"].array.compactMap(\.string)
         bountyTotal = r["bounties"]["data"].array.reduce(0) { sum, b in
             let ba = b["attributes"]

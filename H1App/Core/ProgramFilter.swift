@@ -119,3 +119,43 @@ struct ProgramFilter: Equatable {
         }
     }
 }
+
+/// Program arama: büyük/küçük harf, Türkçe karakter, boşluk ve tire farkı gözetmez
+/// ("tik tok", "TİKTOK", "t-mobile" → "tmobile"). Düşük puan = daha alakalı.
+enum ProgramSearch {
+    static func normalize(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Kelimelerin baş harfleriyle aramaya da izin verir: "tm" → "T-Mobile".
+    private static func words(_ s: String) -> [String] {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .split { !($0.isLetter || $0.isNumber) }
+            .map(String.init)
+    }
+
+    static func score(_ p: Program, query q: String) -> Int? {
+        guard !q.isEmpty else { return 0 }
+        let name = normalize(p.name)
+        let handle = normalize(p.handle)
+        if name == q || handle == q { return 0 }
+        if name.hasPrefix(q) || handle.hasPrefix(q) { return 1 }
+        if words(p.name).contains(where: { $0.hasPrefix(q) }) || words(p.handle).contains(where: { $0.hasPrefix(q) }) { return 2 }
+        if name.contains(q) || handle.contains(q) { return 3 }
+        let initials = String(words(p.name).compactMap(\.first))
+        if q.count >= 2 && initials.hasPrefix(q) { return 4 }
+        // Harf atlamalı eşleşme (ör. "tktk" → tiktok); kısa sorgularda çok sonuç vermesin diye 3+ harf.
+        if q.count >= 3 && isSubsequence(q, of: name) { return 5 }
+        return nil
+    }
+
+    private static func isSubsequence(_ q: String, of s: String) -> Bool {
+        var it = q.makeIterator()
+        var c = it.next()
+        for ch in s where ch == c { c = it.next(); if c == nil { return true } }
+        return c == nil
+    }
+}

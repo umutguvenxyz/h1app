@@ -152,6 +152,14 @@ struct HacktivityView: View {
             .onSubmit(of: .search) { submittedSearch = searchText }
             .onChange(of: searchText) { _, new in if new.isEmpty { submittedSearch = "" } }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        WeaknessLibraryView()
+                    } label: {
+                        Image(systemName: "books.vertical")
+                    }
+                    .accessibilityLabel(L("Zafiyet kütüphanesi"))
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker(L("Sıralama"), selection: $sort) {
@@ -232,7 +240,7 @@ struct HacktivityFeed: View {
                 let saved = bookmarks.ids
                 let visible = items.filter { !saved.contains($0.id) }
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
-                    NavigationLink(value: item) { HacktivityRow(item: item) }
+                    NavigationLink { HacktivityDetailView(item: item) } label: { HacktivityRow(item: item) }
                         .onAppear {
                             // Listenin sonuna 5 öğe kala sonraki sayfayı önceden yükle
                             if index >= visible.count - 5 && !showingCached { Task { await loadMore() } }
@@ -329,10 +337,13 @@ struct HacktivityRow: View {
     let item: HacktivityItem
     var saved = false
     @Environment(ProgramDirectory.self) private var directory
+    @Environment(ReadStore.self) private var reads
 
     var body: some View {
+        let read = reads.isRead(item.id)
         HStack(alignment: .top, spacing: 12) {
             CompanyLogo(url: directory.logo(handle: item.programHandle))
+                .opacity(read ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 4) {
                     Text(item.programName ?? "—").fontWeight(.semibold)
@@ -345,10 +356,17 @@ struct HacktivityRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-                Text(item.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if !read {
+                        Circle().fill(Color.accentColor).frame(width: 7, height: 7)
+                            .accessibilityLabel(L("Okunmadı"))
+                    }
+                    Text(item.title)
+                        .font(.subheadline.weight(read ? .regular : .semibold))
+                        .foregroundStyle(read ? .secondary : .primary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 HStack(spacing: 6) {
                     SeverityBadge(rating: item.severity)
@@ -370,6 +388,7 @@ struct HacktivityDetailView: View {
     @Environment(AppState.self) private var app
     @Environment(BookmarkStore.self) private var bookmarks
     @AppStorage(SettingsKey.profileUsername) private var usernameOverride = ""
+    @Environment(ReadStore.self) private var reads
     @State private var safariURL: URL?
 
     /// Rapor bana aitse tam içeriği API'den okunabilir; başkasınınki için API yalnızca özet verir.
@@ -448,6 +467,7 @@ struct HacktivityDetailView: View {
         .h1Background()
         .navigationTitle("#\(item.id)")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { reads.mark(item.id) }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let url = item.url {
@@ -493,7 +513,7 @@ struct FavoritesList: View {
                         .listRowSeparator(.hidden)
                 }
                 ForEach(visible) { item in
-                    NavigationLink(value: item) { HacktivityRow(item: item) }
+                    NavigationLink { HacktivityDetailView(item: item) } label: { HacktivityRow(item: item) }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) {
                                 withAnimation { bookmarks.toggle(item) }

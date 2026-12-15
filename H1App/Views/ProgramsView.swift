@@ -23,12 +23,30 @@ struct ProgramsView: View {
     @State private var showingFilters = false
 
     /// Filtrele + sırala. Gövdede bir kez hesaplanır.
-    private func compute() -> [Program] {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        var list = directory.programs.filter { p in
-            filter.matches(p, isFollowed: follows.isFollowing)
-                && (q.isEmpty || p.name.localizedCaseInsensitiveContains(q) || p.handle.localizedCaseInsensitiveContains(q))
+    /// Arama varken sonuçlar alakaya göre sıralanır: "tik" → önce TikTok, sonra adında "tik" geçenler.
+    private func compute() -> (list: [Program], hiddenByFilter: Int) {
+        let q = ProgramSearch.normalize(search)
+        guard !q.isEmpty else {
+            return (sorted(directory.programs.filter { filter.matches($0, isFollowed: follows.isFollowing) }), 0)
         }
+        var hits: [(Program, Int)] = []
+        var hidden = 0
+        for p in directory.programs {
+            guard let score = ProgramSearch.score(p, query: q) else { continue }
+            if filter.matches(p, isFollowed: follows.isFollowing) {
+                hits.append((p, score))
+            } else {
+                hidden += 1
+            }
+        }
+        hits.sort { a, b in
+            a.1 != b.1 ? a.1 < b.1 : a.0.name.localizedCaseInsensitiveCompare(b.0.name) == .orderedAscending
+        }
+        return (hits.map(\.0), hidden)
+    }
+
+    private func sorted(_ input: [Program]) -> [Program] {
+        var list = input
         switch sort {
         case .name: list.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .myReports: list.sort { ($0.reportsForUser, $1.name) > ($1.reportsForUser, $0.name) }
@@ -39,7 +57,8 @@ struct ProgramsView: View {
     }
 
     var body: some View {
-        let list = compute()
+        let result = compute()
+        let list = result.list
         NavigationStack {
             VStack(spacing: 0) {
                 chipBar
@@ -50,6 +69,16 @@ struct ProgramsView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .listRowSeparator(.hidden)
+                        }
+                        if result.hiddenByFilter > 0 {
+                            Button {
+                                withAnimation(.snappy) { filter = ProgramFilter(); filter.submission = .any }
+                            } label: {
+                                Label(LF("Filtreler %@ sonucu gizliyor — hepsini göster", "\(result.hiddenByFilter)"),
+                                      systemImage: "eye.slash")
+                                    .font(.footnote.weight(.semibold))
+                            }
+                            .listRowSeparator(.hidden)
                         }
                         if directory.programs.isEmpty && directory.loading {
                             ForEach(0..<8, id: \.self) { _ in ProgramRowSkeleton() }
@@ -69,11 +98,12 @@ struct ProgramsView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .overlay {
-                    if !directory.programs.isEmpty && list.isEmpty {
+                    if !directory.programs.isEmpty && list.isEmpty && result.hiddenByFilter == 0 {
                         ContentUnavailableView {
                             Label(L("Sonuç yok"), systemImage: "line.3.horizontal.decrease.circle")
                         } description: {
-                            Text(L("Filtreleri azaltmayı dene."))
+                            Text(search.isEmpty ? L("Filtreleri azaltmayı dene.")
+                                 : L("Bu adla bir program listende yok. Listede yalnızca katılabildiğin programlar (herkese açık + davet edildiğin özel programlar) bulunur."))
                         } actions: {
                             Button(L("Filtreleri sıfırla")) { withAnimation(.snappy) { filter = ProgramFilter() } }
                         }
@@ -83,7 +113,10 @@ struct ProgramsView: View {
             }
             .background(Theme.background)
             .navigationTitle(L("Programlar"))
-            .searchable(text: $search, prompt: L("Program ara"))
+            // Arama çubuğu her zaman görünür (aşağı çekmeye gerek yok).
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Program ara: tik, git, shop…"))
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
             .navigationDestination(for: Program.self) { ProgramDetailView(program: $0) }
             .navigationDestination(for: HacktivityItem.self) { HacktivityDetailView(item: $0) }
             .toolbar {
@@ -292,9 +325,40 @@ struct ProgramDetailView: View {
     @State private var safariURL: URL?
     @State private var copiedMessage: String?
     @State private var loaded = false
+    @State private var scopeLimit = Self.scopePage
+    @State private var scopeSearch = ""
+    @State private var exclusionLimit = Self.exclusionPage
+    @State private var recentLimit = 10
+
+    /// Son 30 günde eklenen ya da güncellenen varlıklar (zaten indirilen kapsamdan, ek istek yok).
+    private var recentChanges: [(item: ScopeItem, added: Bool, date: Date)] {
+        let since = Date().addingTimeInterval(-30 * 86_400)
+        return scopes.compactMap { s in
+            if let c = s.createdAt, c >= since { return (s, true, c) }
+            if let u = s.updatedAt, u >= since { return (s, false, u) }
+            return nil
+        }
+        .sorted { $0.date > $1.date }
+    }
+
+    /// Uzun listeler (200+ alan adı) parça parça gösterilir; "daha fazla" ile açılır.
+    private static let scopePage = 15
+    private static let exclusionPage = 10
 
     private var inScope: [ScopeItem] { scopes.filter(\.eligibleForSubmission) }
     private var outOfScope: [ScopeItem] { scopes.filter { !$0.eligibleForSubmission } }
+
+    /// Seçili sekme (kapsam içi/dışı) + arama.
+    private var filteredScope: [ScopeItem] {
+        let base = showOutOfScope ? outOfScope : inScope
+        let q = scopeSearch.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return base }
+        return base.filter {
+            $0.assetIdentifier.localizedCaseInsensitiveContains(q)
+                || $0.typeLabel.localizedCaseInsensitiveContains(q)
+                || ($0.instruction ?? "").localizedCaseInsensitiveContains(q)
+        }
+    }
 
     var body: some View {
         List {
@@ -340,8 +404,36 @@ struct ProgramDetailView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
 
-                        ForEach(showOutOfScope ? outOfScope : inScope) { s in
+                        if (showOutOfScope ? outOfScope : inScope).count > Self.scopePage {
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                                TextField(L("Kapsamda ara (ör. api., *.)"), text: $scopeSearch)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                if !scopeSearch.isEmpty {
+                                    Button { scopeSearch = "" } label: {
+                                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
+                        }
+
+                        let list = filteredScope
+                        if list.isEmpty {
+                            Text(scopeSearch.isEmpty ? L("Bu bölümde varlık yok.") : L("Aramayla eşleşen varlık yok."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        ForEach(list.prefix(scopeLimit)) { s in
                             ScopeRow(item: s) { copy([s.assetIdentifier], message: L("Kopyalandı")) }
+                        }
+                        if list.count > scopeLimit {
+                            moreButtons(remaining: list.count - scopeLimit, page: Self.scopePage,
+                                        more: { scopeLimit += Self.scopePage },
+                                        all: { scopeLimit = list.count })
+                        } else if scopeLimit > Self.scopePage && list.count > Self.scopePage {
+                            Button(L("Daha az göster")) { withAnimation(.snappy) { scopeLimit = Self.scopePage } }
+                                .font(.subheadline.weight(.semibold))
                         }
                     }
                 } header: {
@@ -376,14 +468,67 @@ struct ProgramDetailView: View {
                     }
                 }
 
+                let recent = recentChanges
+                if !recent.isEmpty {
+                    Section {
+                        ForEach(recent.prefix(recentLimit), id: \.item.id) { change in
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: change.added ? "plus.circle.fill" : "pencil.circle.fill")
+                                    .foregroundStyle(change.added ? .green : .orange)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(change.item.assetIdentifier)
+                                        .font(.system(.subheadline, design: .monospaced).weight(.medium))
+                                        .lineLimit(2)
+                                        .textSelection(.enabled)
+                                    HStack(spacing: 6) {
+                                        Text(change.added ? L("Eklendi") : L("Güncellendi"))
+                                            .foregroundStyle(change.added ? .green : .orange)
+                                        Text("·")
+                                        Text(Fmt.relative(change.date))
+                                        Text("·")
+                                        Text(change.item.typeLabel)
+                                        if !change.item.eligibleForSubmission { Text("· " + L("kapsam dışı")) }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Button { copy([change.item.assetIdentifier], message: L("Kopyalandı")) } label: {
+                                    Image(systemName: "doc.on.doc").font(.caption)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        if recent.count > recentLimit {
+                            moreButtons(remaining: recent.count - recentLimit, page: 10,
+                                        more: { recentLimit += 10 },
+                                        all: { recentLimit = recent.count })
+                        }
+                    } header: {
+                        Text(LF("Son 30 günde kapsam değişiklikleri (%@)", "\(recent.count)"))
+                    } footer: {
+                        Text(L("Yeni eklenen varlıklar genelde en az test edilmiş olanlardır."))
+                    }
+                }
+
                 if !exclusions.isEmpty {
                     Section(LF("Kapsam dışı bulgular (%@)", "\(exclusions.count)")) {
-                        ForEach(exclusions) { e in
+                        ForEach(exclusions.prefix(exclusionLimit)) { e in
                             VStack(alignment: .leading, spacing: 4) {
                                 if let c = e.category { Text(c).font(.subheadline.weight(.semibold)) }
                                 if let d = e.details { Text(d).font(.caption).foregroundStyle(.secondary) }
                             }
                             .padding(.vertical, 2)
+                        }
+                        if exclusions.count > exclusionLimit {
+                            moreButtons(remaining: exclusions.count - exclusionLimit, page: Self.exclusionPage,
+                                        more: { exclusionLimit += Self.exclusionPage },
+                                        all: { exclusionLimit = exclusions.count })
+                        } else if exclusionLimit > Self.exclusionPage {
+                            Button(L("Daha az göster")) { withAnimation(.snappy) { exclusionLimit = Self.exclusionPage } }
+                                .font(.subheadline.weight(.semibold))
                         }
                     }
                 }
@@ -444,6 +589,9 @@ struct ProgramDetailView: View {
         }
         .refreshable { await runLoad() }
         .task { if !loaded { await runLoad() } }
+        // Sekme ya da arama değişince listeyi yine ilk sayfadan göster.
+        .onChange(of: showOutOfScope) { _, _ in scopeLimit = Self.scopePage; scopeSearch = "" }
+        .onChange(of: scopeSearch) { _, _ in scopeLimit = Self.scopePage }
         .sheet(item: $safariURL) { SafariView(url: $0).ignoresSafeArea() }
         .overlay(alignment: .bottom) {
             if let copiedMessage {
@@ -457,6 +605,28 @@ struct ProgramDetailView: View {
             }
         }
         .sensoryFeedback(.success, trigger: copiedMessage) { _, new in new != nil }
+    }
+
+    /// "15 tane daha" + "Tümünü göster (N)" satırı.
+    private func moreButtons(remaining: Int, page: Int, more: @escaping () -> Void, all: @escaping () -> Void) -> some View {
+        HStack {
+            Button {
+                withAnimation(.snappy) { more() }
+            } label: {
+                Label(LF("%@ tane daha", "\(min(page, remaining))"), systemImage: "chevron.down")
+            }
+            .buttonStyle(.borderless)
+            Spacer()
+            if remaining > page {
+                Button {
+                    withAnimation(.snappy) { all() }
+                } label: {
+                    Text(LF("Tümünü göster (%@ kaldı)", "\(remaining)"))
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
     }
 
     private var header: some View {

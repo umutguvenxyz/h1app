@@ -16,10 +16,18 @@ struct ReportReaderView: View {
 
     private var reportURL: URL? { URL(string: "https://hackerone.com/reports/\(reportID)") }
 
+    private static let timelineAnchor = "timeline"
+
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerCard
+                if let d = detail, !d.activities.isEmpty {
+                    timelineJump(d) {
+                        withAnimation(.easeInOut) { proxy.scrollTo(Self.timelineAnchor, anchor: .top) }
+                    }
+                }
 
                 if let d = detail {
                     contentCards(d)
@@ -38,6 +46,7 @@ struct ReportReaderView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+        }
         }
         .background(Theme.background)
         .navigationTitle("#\(reportID)")
@@ -104,6 +113,34 @@ struct ReportReaderView: View {
                 }
             }
         }
+    }
+
+    /// Başlığın altında: geçmişin özeti, dokununca zaman çizelgesine kaydırır.
+    private func timelineJump(_ d: ReportDetail, action: @escaping () -> Void) -> some View {
+        let comments = d.activities.filter(\.isComment).count
+        let last = d.activities.last
+        return Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Rapor geçmişi")).font(.subheadline.weight(.semibold))
+                    Text(LF("%@ hareket · %@ yorum", "\(d.activities.count)", "\(comments)"))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let last {
+                        Text(LF("Son: %@ · %@", last.label, Fmt.relative(last.createdAt)))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -174,7 +211,7 @@ struct ReportReaderView: View {
         }
 
         if !d.activities.isEmpty {
-            ReaderCard(title: L("Aktivite"), icon: "clock.arrow.circlepath", trailing: {
+            ReaderCard(title: L("Rapor geçmişi"), icon: "clock.arrow.circlepath", trailing: {
                 Picker("", selection: $onlyComments) {
                     Text(L("Tümü")).tag(false)
                     Text(L("Yorumlar")).tag(true)
@@ -182,15 +219,20 @@ struct ReportReaderView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 150)
             }) {
-                let acts = d.activities.filter { !onlyComments || $0.type == "activity-comment" }
+                let acts = d.activities.filter { !onlyComments || $0.isComment }
                 VStack(alignment: .leading, spacing: 0) {
+                    if acts.isEmpty {
+                        Text(L("Henüz yorum yok")).font(.footnote).foregroundStyle(.secondary)
+                    }
                     ForEach(Array(acts.enumerated()), id: \.element.id) { idx, act in
                         TimelineRow(activity: act, isLast: idx == acts.count - 1,
+                                    me: app.credentials?.username,
                                     onAttachment: { openAttachment($0, in: d) },
                                     onLink: { safariURL = $0 })
                     }
                 }
             }
+            .id(Self.timelineAnchor)
         }
     }
 
@@ -303,19 +345,38 @@ struct StateBadge: View {
 struct TimelineRow: View {
     let activity: ReportDetail.Activity
     let isLast: Bool
+    var me: String? = nil
     var onAttachment: ((String) -> Void)?
     var onLink: ((URL) -> Void)?
 
-    private var isComment: Bool { activity.type == "activity-comment" }
+    private var isMine: Bool {
+        guard let me, let actor = activity.actor else { return false }
+        return actor.caseInsensitiveCompare(me) == .orderedSame
+    }
+
+    /// HackerOne'daki gibi: olumlu durumlar yeşil, olumsuzlar kırmızı/gri, bilgi isteği turuncu.
+    private var tint: Color {
+        switch activity.type {
+        case "activity-bug-resolved", "activity-bounty-awarded", "activity-swag-awarded": return .green
+        case "activity-bug-triaged", "activity-bug-reopened": return .blue
+        case "activity-bug-needs-more-info", "activity-bounty-suggested": return .orange
+        case "activity-bug-not-applicable", "activity-bug-spam": return .red
+        case "activity-bug-duplicate", "activity-bug-informative": return .gray
+        case "activity-report-severity-updated": return .yellow
+        case "activity-report-became-public", "activity-agreed-on-going-public": return .purple
+        default: return .accentColor
+        }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 0) {
                 Image(systemName: activity.icon)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isComment ? Color.white : Color.accentColor)
+                    .foregroundStyle(activity.isComment ? Color.white : tint)
                     .frame(width: 28, height: 28)
-                    .background(isComment ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
+                    .background(activity.isComment ? (isMine ? Color.accentColor : Color.secondary.opacity(0.5)) : tint.opacity(0.15),
+                                in: Circle())
                 if !isLast {
                     Rectangle()
                         .fill(Color.secondary.opacity(0.25))
@@ -326,22 +387,45 @@ struct TimelineRow: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if let actor = activity.actor {
-                        Text(actor).font(.subheadline.weight(.semibold))
+                    if activity.actorIsProgram {
+                        Image(systemName: "building.2").font(.caption2).foregroundStyle(.secondary)
                     }
-                    Text(isComment ? L("yorum yaptı") : activity.label.lowercased(with: AppLanguage.current.locale))
+                    if let actor = activity.actor {
+                        Text(isMine ? L("Sen") : actor)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    Text(activity.isComment ? L("yorum yaptı") : activity.label.lowercased(with: AppLanguage.current.locale))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(activity.isComment ? Color.secondary : tint)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(Fmt.relative(activity.createdAt))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
                 }
+                Text(Fmt.relative(activity.createdAt) + " · " + Fmt.date(activity.createdAt))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+
+                if activity.bountyAmount > 0 || activity.bonusAmount > 0 {
+                    HStack(spacing: 6) {
+                        if activity.bountyAmount > 0 {
+                            Text(Fmt.money(activity.bountyAmount))
+                        }
+                        if activity.bonusAmount > 0 {
+                            Text(LF("+ %@ bonus", Fmt.money(activity.bonusAmount)))
+                        }
+                    }
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(tint.opacity(0.12), in: Capsule())
+                }
+
                 if let msg = activity.message, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     MarkdownView(msg, onAttachment: onAttachment, onLink: onLink)
                         .padding(12)
-                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(isMine ? Color.accentColor.opacity(0.10) : Theme.surface2,
+                                    in: RoundedRectangle(cornerRadius: 12))
                 }
                 if activity.attachmentCount > 0 {
                     Label(LF("%@ ek", "\(activity.attachmentCount)"), systemImage: "paperclip")

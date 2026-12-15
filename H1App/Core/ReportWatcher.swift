@@ -11,32 +11,36 @@ enum Notifier {
         let id: String
         let title: String
         let body: String
+        var route: NotificationRoute? = nil
     }
 
     /// Bu sayıya kadar tek tek gönderilir; fazlası tek özet olur.
     static let individualLimit = 3
 
-    static func send(_ items: [Item], thread: String, summaryTitle: (Int) -> String) async {
+    /// - Parameter summaryRoute: çok sayıda değişiklik tek özette toplanınca dokununca açılacak yer.
+    static func send(_ items: [Item], thread: String, summaryRoute: NotificationRoute,
+                     summaryTitle: (Int) -> String) async {
         guard !items.isEmpty else { return }
         if items.count <= individualLimit {
             for item in items {
-                await post(id: item.id, title: item.title, body: item.body, thread: thread)
+                await post(id: item.id, title: item.title, body: item.body, thread: thread, route: item.route)
             }
         } else {
             let preview = items.prefix(3).map { "• " + $0.body }.joined(separator: "\n")
             let more = items.count - 3
             let body = more > 0 ? preview + "\n" + LF("ve %@ tane daha", "\(more)") : preview
             await post(id: "\(thread)-summary-\(Int(Date().timeIntervalSince1970))",
-                       title: summaryTitle(items.count), body: body, thread: thread)
+                       title: summaryTitle(items.count), body: body, thread: thread, route: summaryRoute)
         }
     }
 
-    static func post(id: String, title: String, body: String, thread: String) async {
+    static func post(id: String, title: String, body: String, thread: String, route: NotificationRoute? = nil) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         content.threadIdentifier = thread
+        if let route { content.userInfo = route.userInfo }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }
@@ -54,13 +58,13 @@ enum Watchers {
     static let taskID = "h1app.report-refresh"
 
     static var anyEnabled: Bool {
-        ReportWatcher.isEnabled || HacktivityWatcher.isEnabled || ProgramWatcher.isEnabled
+        ReportWatcher.isEnabled || HacktivityWatcher.isEnabled || ProgramWatcher.isEnabled || ProgramDiscovery.isEnabled
     }
 
     static func schedule() {
         guard anyEnabled else { cancel(); return }
         let request = BGAppRefreshTaskRequest(identifier: taskID)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
 
@@ -75,10 +79,24 @@ enum Watchers {
         guard let creds = Keychain.load() else { return 0 }
         let api = H1API(credentials: creds)
         var total = 0
-        if manual || due("reports", every: 15 * 60) { total += await ReportWatcher.check(api: api) }
+        // iOS arka plan yenilemesini düzensiz çalıştırır; aralıklar kısa tutulur ki bir uyanış boşa gitmesin.
+        if manual || due("reports", every: 10 * 60) { total += await ReportWatcher.check(api: api) }
         if manual || due("programs", every: 3 * 3600) { total += await ProgramWatcher.check(api: api) }
-        if manual || due("hacktivity", every: 30 * 60) { total += await HacktivityWatcher.check(api: api) }
+        if manual || due("hacktivity", every: 5 * 60) { total += await HacktivityWatcher.check(api: api) }
+        // Program listesi büyük (30 sayfaya kadar): elle kontrolde bile en fazla saatte bir.
+        if ProgramDiscovery.isEnabled && due("directory", every: manual ? 3600 : 12 * 3600) {
+            total += await ProgramDiscovery.check(api: api, username: creds.username)
+        }
         return total
+    }
+
+    /// App açıkken: iOS arka plan görevini ön planda çalıştırmaz, o yüzden burada periyodik kontrol yapılır.
+    /// Yalnızca Hacktivity (tek istek) ve raporlar; program takibi arka plana kalır.
+    static func runForeground() async {
+        guard let creds = Keychain.load() else { return }
+        let api = H1API(credentials: creds)
+        if HacktivityWatcher.isEnabled && due("hacktivity", every: 4 * 60) { _ = await HacktivityWatcher.check(api: api) }
+        if ReportWatcher.isEnabled && due("reports", every: 10 * 60) { _ = await ReportWatcher.check(api: api) }
     }
 
     /// Bu izleyici en son `every` saniyeden önce çalıştıysa true döner ve zamanı günceller.
@@ -95,6 +113,8 @@ enum Watchers {
         ReportWatcher.isEnabled = false
         HacktivityWatcher.isEnabled = false
         ProgramWatcher.isEnabled = false
+        ProgramDiscovery.isEnabled = false
+        ProgramDiscovery.reset()
         ReportWatcher.reset()
         HacktivityWatcher.reset()
         ProgramWatcher.resetAll()
@@ -105,7 +125,8 @@ enum Watchers {
         await Notifier.post(id: "test-\(Date().timeIntervalSince1970)",
                             title: L("Bildirimler açık ✅"),
                             body: L("Raporlarında değişiklik olunca sana böyle haber vereceğim."),
-                            thread: "test")
+                            thread: "test",
+                            route: .tab(AppTab.reports.rawValue))
     }
 }
 
@@ -159,16 +180,18 @@ enum ReportWatcher {
             if r.bountyTotal > prev.bounty + 0.009 {
                 bounties.append(.init(id: "bounty-\(r.id)-\(Int(r.bountyTotal))",
                                       title: L("Ödül aldın 🎉"),
-                                      body: LF("%@ · %@", Fmt.money(r.bountyTotal - prev.bounty), r.title)))
+                                      body: LF("%@ · %@", Fmt.money(r.bountyTotal - prev.bounty), r.title),
+                                      route: .myReport(id: r.id)))
             }
             if r.state != prev.state {
                 let title = r.state == "needs-more-info" ? L("Program senden bilgi istiyor") : L("Rapor durumu değişti")
                 states.append(.init(id: "state-\(r.id)-\(r.state)", title: title,
-                                    body: LF("%@ → %@", r.title, Fmt.stateLabel(r.state))))
+                                    body: LF("%@ → %@", r.title, Fmt.stateLabel(r.state)),
+                                    route: .myReport(id: r.id)))
             }
         }
-        await Notifier.send(bounties, thread: "my-bounties") { LF("%@ ödül aldın 🎉", "\($0)") }
-        await Notifier.send(states, thread: "my-reports") { LF("%@ raporunun durumu değişti", "\($0)") }
+        await Notifier.send(bounties, thread: "my-bounties", summaryRoute: .tab(AppTab.profile.rawValue)) { LF("%@ ödül aldın 🎉", "\($0)") }
+        await Notifier.send(states, thread: "my-reports", summaryRoute: .tab(AppTab.profile.rawValue)) { LF("%@ raporunun durumu değişti", "\($0)") }
         return bounties.count + states.count
     }
 }
@@ -213,6 +236,13 @@ enum HacktivityWatcher {
     static let sourceKey = "notify.hacktivity.source"
     static let severityKey = "notify.hacktivity.severity"
     private static let lastSeenKey = "notify.hacktivity.lastSeen"
+    static let lastCheckKey = "notify.hacktivity.lastCheck"
+    static let lastResultKey = "notify.hacktivity.lastResult"   // >=0 yeni sayısı, -1 hata, -2 kaynak boş
+
+    private static func record(_ result: Int) {
+        UserDefaults.standard.set(Date(), forKey: lastCheckKey)
+        UserDefaults.standard.set(result, forKey: lastResultKey)
+    }
 
     static var isEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
@@ -222,7 +252,11 @@ enum HacktivityWatcher {
     static var source: Source { Source(rawValue: UserDefaults.standard.string(forKey: sourceKey) ?? "") ?? .followed }
     static var minSeverity: MinSeverity { MinSeverity(rawValue: UserDefaults.standard.string(forKey: severityKey) ?? "") ?? .high }
 
-    static func reset() { UserDefaults.standard.removeObject(forKey: lastSeenKey) }
+    static func reset() {
+        UserDefaults.standard.removeObject(forKey: lastSeenKey)
+        UserDefaults.standard.removeObject(forKey: lastCheckKey)
+        UserDefaults.standard.removeObject(forKey: lastResultKey)
+    }
 
     /// Seçilen kaynağa göre sorgu; kaynak boşsa (takip/ülke listesi yok) nil.
     static func query() -> String? {
@@ -245,16 +279,22 @@ enum HacktivityWatcher {
     }
 
     static func check(api: H1API) async -> Int {
-        guard isEnabled, let q = query(),
-              let page = try? await api.hacktivity(query: q, sort: "-disclosed_at", page: 1, size: 25) else { return 0 }
+        guard isEnabled else { return 0 }
+        guard let q = query() else { record(-2); return 0 }
+        guard let page = try? await api.hacktivity(query: q, sort: "-disclosed_at", page: 1, size: 25) else {
+            record(-1)
+            return 0
+        }
         let newest = page.items.compactMap(\.disclosedAt).max()
         guard let lastSeen = UserDefaults.standard.object(forKey: lastSeenKey) as? Date else {
             // İlk çalıştırma: sadece nerede kaldığımızı kaydet.
             UserDefaults.standard.set(newest ?? Date(), forKey: lastSeenKey)
+            record(0)
             return 0
         }
         let fresh = page.items.filter { ($0.disclosedAt ?? .distantPast) > lastSeen }
         if let newest, newest > lastSeen { UserDefaults.standard.set(newest, forKey: lastSeenKey) }
+        record(fresh.count)
         guard !fresh.isEmpty else { return 0 }
 
         let items = fresh.map { r -> Notifier.Item in
@@ -262,10 +302,11 @@ enum HacktivityWatcher {
             if let b = r.bounty, b > 0 { meta.append(Fmt.money(b, currency: r.currency)) }
             return .init(id: "hacktivity-\(r.id)",
                          title: LF("Yeni açıklanan rapor · %@", meta.joined(separator: " · ")),
-                         body: r.title)
+                         body: r.title,
+                         route: .hacktivity(r))
         }
         let full = fresh.count >= page.items.count && page.hasNext   // sayfa doldu: muhtemelen daha fazlası var
-        await Notifier.send(items, thread: "hacktivity") { n in
+        await Notifier.send(items, thread: "hacktivity", summaryRoute: .tab(AppTab.reports.rawValue)) { n in
             full ? LF("%@+ yeni rapor açıklandı", "\(n)") : LF("%@ yeni rapor açıklandı", "\(n)")
         }
         return fresh.count
@@ -325,25 +366,28 @@ enum ProgramWatcher {
                 if !added.isEmpty {
                     scopeItems.append(.init(id: "scope-\(p.handle)-\(Int(now.timeIntervalSince1970))",
                                             title: LF("🎯 %@ kapsamına %@ yeni varlık eklendi", p.name, "\(added.count)"),
-                                            body: added.prefix(4).map(\.assetIdentifier).joined(separator: ", ")))
+                                            body: added.prefix(4).map(\.assetIdentifier).joined(separator: ", "),
+                                            route: .program(handle: p.handle, name: p.name)))
                 } else {
                     scopeItems.append(.init(id: "scope-upd-\(p.handle)-\(Int(now.timeIntervalSince1970))",
                                             title: LF("%@ kapsamı güncellendi", p.name),
-                                            body: changed.prefix(4).map(\.assetIdentifier).joined(separator: ", ")))
+                                            body: changed.prefix(4).map(\.assetIdentifier).joined(separator: ", "),
+                                            route: .program(handle: p.handle, name: p.name)))
                 }
             }
             if let updates = try? await api.programUpdates(handle: p.handle) {
                 for u in updates where (u.createdAt ?? .distantPast) > since {
                     updateItems.append(.init(id: "update-\(p.handle)-\(u.id)",
                                              title: LF("📣 %@: yeni duyuru", p.name),
-                                             body: u.title ?? String((u.message ?? "").prefix(140))))
+                                             body: u.title ?? String((u.message ?? "").prefix(140)),
+                                             route: .program(handle: p.handle, name: p.name)))
                 }
             }
             last[p.handle] = now
         }
         saveLastChecks(last)
-        await Notifier.send(scopeItems, thread: "program-scope") { LF("%@ programın kapsamı değişti", "\($0)") }
-        await Notifier.send(updateItems, thread: "program-updates") { LF("%@ yeni program duyurusu", "\($0)") }
+        await Notifier.send(scopeItems, thread: "program-scope", summaryRoute: .tab(AppTab.programs.rawValue)) { LF("%@ programın kapsamı değişti", "\($0)") }
+        await Notifier.send(updateItems, thread: "program-updates", summaryRoute: .tab(AppTab.programs.rawValue)) { LF("%@ yeni program duyurusu", "\($0)") }
         return scopeItems.count + updateItems.count
     }
 }

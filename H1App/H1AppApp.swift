@@ -10,6 +10,14 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
     }
+
+    /// Bildirime dokunuldu: ilgili raporu/programı aç. App kapalıyken de çağrılır (açılışta).
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let route = NotificationRoute(userInfo: response.notification.request.content.userInfo) else { return }
+        await MainActor.run { NotificationRouter.shared.pending = route }
+    }
 }
 
 @main
@@ -18,6 +26,7 @@ struct H1AppApp: App {
     @State private var bookmarks = BookmarkStore()
     @State private var directory = ProgramDirectory()
     @State private var follows = FollowStore()
+    @State private var reads = ReadStore()
 
     init() {
         // Profil resimleri vb. için kalıcı görsel önbelleği (AsyncImage URLCache.shared kullanır).
@@ -35,6 +44,7 @@ struct H1AppApp: App {
                 .environment(bookmarks)
                 .environment(directory)
                 .environment(follows)
+                .environment(reads)
         }
         // Arka plan yenilemesi: raporlarını kontrol et, değişiklik varsa bildirim gönder.
         .backgroundTask(.appRefresh(Watchers.taskID)) {
@@ -53,6 +63,9 @@ struct RootView: View {
     @AppStorage(SettingsKey.lock) private var lockEnabled = false
     @State private var locked = UserDefaults.standard.bool(forKey: SettingsKey.lock)
     @AppStorage(AppLanguage.key, store: AppLanguage.store) private var language = ""
+    @State private var tab: AppTab = .profile
+    @State private var presented: PresentedRoute?
+    private let router = NotificationRouter.shared
 
     var body: some View {
         Group {
@@ -76,15 +89,22 @@ struct RootView: View {
             if app.api == nil {
                 LoginView()
             } else {
-                TabView {
+                TabView(selection: $tab) {
                     ProfileView()
                         .tabItem { Label(L("Profil"), systemImage: "person.crop.circle") }
+                        .tag(AppTab.profile)
                     HacktivityView()
                         .tabItem { Label(L("Raporlar"), systemImage: "globe") }
+                        .tag(AppTab.reports)
                     ProgramsView()
                         .tabItem { Label(L("Programlar"), systemImage: "scope") }
+                        .tag(AppTab.programs)
                     SettingsView()
                         .tabItem { Label(L("Ayarlar"), systemImage: "gearshape") }
+                        .tag(AppTab.settings)
+                }
+                .sheet(item: $presented) { item in
+                    RoutedView(route: item.route)
                 }
             }
 
@@ -107,12 +127,109 @@ struct RootView: View {
                 await Task { await dir.load(api: api) }.value
             }
         }
+        // App açıkken yeni açıklanan raporları 5 dakikada bir kontrol et (arka plan görevi ön planda çalışmaz).
+        .task(id: scenePhase == .active && app.api != nil) {
+            guard scenePhase == .active, app.api != nil else { return }
+            while !Task.isCancelled {
+                await Task.detached { await Watchers.runForeground() }.value
+                try? await Task.sleep(for: .seconds(5 * 60))
+            }
+        }
         .onChange(of: accent) { _, _ in UIKitTint.apply() }
+        // Bildirime dokunma: kilit/giriş ekranı kalkınca da çalışsın diye her ilgili değişiklikte denenir.
+        .onAppear { openPendingRoute() }
+        .onChange(of: router.pending) { _, _ in openPendingRoute() }
+        .onChange(of: locked) { _, _ in openPendingRoute() }
+        .onChange(of: app.api != nil) { _, _ in openPendingRoute() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 if lockEnabled { locked = true }
                 Watchers.schedule()
             }
+        }
+    }
+}
+
+extension RootView {
+    /// Bekleyen bildirim yönlendirmesini, arayüz hazırsa açar.
+    fileprivate func openPendingRoute() {
+        guard let route = router.pending,
+              app.api != nil, !language.isEmpty,
+              !(locked && lockEnabled) else { return }
+        router.pending = nil
+        if case .tab(let raw) = route {
+            presented = nil
+            tab = AppTab(rawValue: raw) ?? .profile
+            return
+        }
+        if presented != nil {
+            // Açık bir bildirim sayfası varsa önce kapat, sonra yenisini aç (iki sheet aynı anda açılamaz).
+            presented = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                presented = PresentedRoute(route: route)
+            }
+        } else {
+            presented = PresentedRoute(route: route)
+        }
+    }
+}
+
+/// Bildirimden açılan sayfa: kendi gezinme yığını ve Kapat düğmesiyle.
+struct RoutedView: View {
+    let route: NotificationRoute
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            content
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L("Kapat")) { dismiss() }
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch route {
+        case .myReport(let id):
+            ReportReaderView(reportID: id)
+        case .hacktivity(let item):
+            HacktivityDetailView(item: item)
+        case .program(let handle, let name):
+            RoutedProgramView(handle: handle, name: name)
+        case .tab:
+            EmptyView()
+        }
+    }
+}
+
+/// Program sayfası: program listesi henüz yüklenmediyse önce yükler.
+struct RoutedProgramView: View {
+    let handle: String
+    let name: String
+    @Environment(AppState.self) private var app
+    @Environment(ProgramDirectory.self) private var directory
+    @State private var tried = false
+
+    var body: some View {
+        if let program = directory.program(handle: handle) {
+            ProgramDetailView(program: program)
+        } else if !tried || directory.loading {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(name)
+                .task {
+                    if directory.programs.isEmpty, let api = app.api {
+                        let dir = directory
+                        await Task { await dir.load(api: api) }.value
+                    }
+                    tried = true
+                }
+        } else {
+            ContentUnavailableView(name, systemImage: "scope",
+                                   description: Text(L("Program bulunamadı. Artık katılımcısı olmayabilirsin.")))
         }
     }
 }

@@ -35,6 +35,7 @@ final class AppState {
         Watchers.resetAll()
         ReportMemoryCache.shared.clear()
         UserDefaults.standard.removeObject(forKey: "follow.programs")
+        UserDefaults.standard.removeObject(forKey: ReadStore.key)
         WidgetCenter.shared.reloadAllTimelines()
         credentials = nil
         api = nil
